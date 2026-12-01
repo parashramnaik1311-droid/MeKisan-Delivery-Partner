@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bike, CheckCircle2, Globe, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { CheckCircle2, Globe, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useApp } from "./AppProvider";
 import { LANG_LABELS } from "@/lib/i18n";
@@ -43,13 +43,18 @@ export function AuthScreen() {
       <div className="w-full max-w-md mx-auto flex-1 flex flex-col px-4 py-6 justify-between">
         {/* Top bar with language switcher */}
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-10 h-10 rounded-2xl mk-gradient flex items-center justify-center text-white shadow-md">
-              <Bike className="w-5 h-5" />
+          <div className="flex items-center gap-2.5">
+            <div className="w-12 h-12 rounded-2xl bg-white border border-emerald-100 p-1 flex items-center justify-center shadow-md">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/mk-delivery-logo.png"
+                alt="MK Delivery Partner"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div>
               <p className="font-bold text-sm text-emerald-950 dark:text-emerald-100 leading-tight">
-                MeKisan OS
+                MK Delivery
               </p>
               <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FDD835] text-emerald-950">
                 {t.partnerTag}
@@ -81,7 +86,16 @@ export function AuthScreen() {
           <div className="absolute -right-10 -top-10 w-40 h-40 rounded-full bg-white/10 blur-xl pointer-events-none" />
           <div className="absolute -left-8 -bottom-10 w-36 h-36 rounded-full bg-[#FDD835]/20 blur-xl pointer-events-none" />
 
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm text-[#FDD835] text-xs font-bold mb-4">
+          <div className="mb-4 rounded-2xl bg-white/95 p-3 shadow-md flex items-center justify-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/mk-delivery-logo.png"
+              alt="MK Delivery Partner"
+              className="h-24 w-auto object-contain"
+            />
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm text-[#FDD835] text-xs font-bold mb-3">
             <Sparkles className="w-3.5 h-3.5" />
             Maharashtra • Goa • Karnataka
           </div>

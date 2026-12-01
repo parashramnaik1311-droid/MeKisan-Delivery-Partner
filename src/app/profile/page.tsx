@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Bell,
+  BellOff,
   BellRing,
-  Bike,
   CheckCircle2,
   Download,
   Loader2,
@@ -16,7 +16,6 @@ import {
 import { MobileShell } from "@/components/MobileShell";
 import { useApp } from "@/components/AppProvider";
 import { SERVICE_DISTRICTS } from "@/lib/geo";
-import { playOrderAlertSound, triggerBrowserNotification } from "@/lib/notifications";
 import type { VehicleType } from "@/lib/types";
 
 export default function ProfilePage() {
@@ -33,6 +32,11 @@ export default function ProfilePage() {
     canInstallPwa,
     isStandalone,
     installPwa,
+    notificationsEnabled,
+    notifPermission,
+    enableNotifications,
+    toggleNotificationsEnabled,
+    sendTestNotification,
   } = useApp();
 
   const [fullName, setFullName] = useState(partner?.full_name || "");
@@ -44,15 +48,6 @@ export default function ProfilePage() {
   const [village, setVillage] = useState(partner?.village || "");
   const [district, setDistrict] = useState(partner?.district || "Pune");
   const [saving, setSaving] = useState(false);
-  const [notifPerm, setNotifPerm] = useState<NotificationPermission>("default");
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    const id = requestAnimationFrame(() => {
-      setNotifPerm(Notification.permission);
-    });
-    return () => cancelAnimationFrame(id);
-  }, []);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,56 +84,25 @@ export default function ProfilePage() {
     }
   };
 
-  const handleAllowNotifications = async () => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    const perm = await Notification.requestPermission();
-    setNotifPerm(perm);
-    if (perm === "granted") {
-      playOrderAlertSound();
-      await triggerBrowserNotification({
-        title: `🛵 ${t.appName}`,
-        body: t.notificationsAllowed,
-        tag: "mekisan-perm-ok",
-      });
-    }
-  };
-
-  const handleTestAlert = async () => {
-    playOrderAlertSound();
-    showToast({
-      title: `🛵 ${t.appName}`,
-      body: t.newOrderToast,
-      type: "order",
-    });
-    if (typeof window !== "undefined" && "Notification" in window) {
-      if (Notification.permission === "default") {
-        const perm = await Notification.requestPermission();
-        setNotifPerm(perm);
-      }
-      if (Notification.permission === "granted") {
-        await triggerBrowserNotification({
-          title: `🛵 ${t.appName}`,
-          body: `${t.newOrderToast} • #MK-TEST • ₹45`,
-          tag: "mekisan-test-alert",
-        });
-      }
-    }
-  };
-
   return (
     <MobileShell>
       {/* Partner Header Card */}
       <section className="rounded-[24px] mk-gradient p-5 text-white shadow-lg flex items-center gap-3.5">
-        <div className="w-14 h-14 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0 overflow-hidden">
+        <div className="w-14 h-14 rounded-2xl bg-white p-1 border border-white/20 flex items-center justify-center shrink-0 overflow-hidden shadow-md">
           {partner?.profile_photo ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={partner.profile_photo}
               alt={partner.full_name}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover rounded-xl"
             />
           ) : (
-            <Bike className="w-7 h-7 text-[#FDD835]" />
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src="/images/mk-delivery-logo.png"
+              alt="MK Delivery Partner"
+              className="w-full h-full object-contain"
+            />
           )}
         </div>
         <div className="min-w-0 flex-1">
@@ -293,16 +257,33 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <div className="flex gap-2">
-          {notifPerm !== "granted" ? (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={toggleNotificationsEnabled}
+            className={`py-2.5 px-3.5 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+              notificationsEnabled
+                ? "mk-gradient text-white shadow-sm"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+            }`}
+          >
+            {notificationsEnabled ? (
+              <Bell className="w-4 h-4 text-[#FDD835]" />
+            ) : (
+              <BellOff className="w-4 h-4" />
+            )}
+            <span>{notificationsEnabled ? t.notificationsOn : t.notificationsOff}</span>
+          </button>
+
+          {notifPermission !== "granted" ? (
             <button
               type="button"
-              onClick={handleAllowNotifications}
-              className="flex-1 py-2.5 px-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+              onClick={enableNotifications}
+              className="flex-1 py-2.5 px-3 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold flex items-center justify-center gap-1.5 border border-emerald-200 dark:border-emerald-800"
             >
-              <BellRing className="w-4 h-4 text-[#FDD835]" />
+              <BellRing className="w-4 h-4" />
               <span>
-                {notifPerm === "denied"
+                {notifPermission === "denied"
                   ? t.notificationsBlocked
                   : t.allowNotifications}
               </span>
@@ -316,7 +297,7 @@ export default function ProfilePage() {
 
           <button
             type="button"
-            onClick={handleTestAlert}
+            onClick={sendTestNotification}
             className="py-2.5 px-4 rounded-2xl bg-[#FDD835] text-emerald-950 text-xs font-black shrink-0 shadow-sm"
           >
             {t.testAlert}

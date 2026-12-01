@@ -87,6 +87,12 @@ type Dict = {
   notificationsAllowed: string;
   notificationsBlocked: string;
   testAlert: string;
+  notificationsOn: string;
+  notificationsOff: string;
+  recentAlerts: string;
+  noAlertsYet: string;
+  markAllRead: string;
+  tapToEnableNotifs: string;
   installApp: string;
   installDesc: string;
   installedBadge: string;
@@ -185,6 +191,12 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     notificationsAllowed: "नोटिफिकेशन्स सुरू आहेत",
     notificationsBlocked: "ब्राउझर सेटिंग्जमधून नोटिफिकेशन सुरू करा",
     testAlert: "चाचणी अलर्ट",
+    notificationsOn: "नोटिफिकेशन चालू (ON)",
+    notificationsOff: "नोटिफिकेशन बंद (OFF)",
+    recentAlerts: "ताज्या ऑर्डर अलर्ट्स",
+    noAlertsYet: "सध्या कोणतेही नवीन अलर्ट नाहीत.",
+    markAllRead: "सर्व वाचले",
+    tapToEnableNotifs: "लाइव्ह ऑर्डर अलर्टसाठी नोटिफिकेशन सुरू करा",
     installApp: "अ‍ॅप इन्स्टॉल करा (PWA)",
     installDesc: "होम स्क्रीनवर MeKisan Partner जोडा.",
     installedBadge: "अ‍ॅप इन्स्टॉल मोडमध्ये सुरू आहे",
@@ -292,6 +304,12 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     notificationsAllowed: "नोटिफिकेशन चालू हैं",
     notificationsBlocked: "ब्राउज़र सेटिंग से नोटिफिकेशन अनुमति दें",
     testAlert: "टेस्ट अलर्ट",
+    notificationsOn: "नोटिफिकेशन चालू (ON)",
+    notificationsOff: "नोटिफिकेशन बंद (OFF)",
+    recentAlerts: "हाल के ऑर्डर अलर्ट",
+    noAlertsYet: "अभी कोई नया अलर्ट नहीं है।",
+    markAllRead: "सभी पढ़ें",
+    tapToEnableNotifs: "लाइव ऑर्डर अलर्ट के लिए नोटिफिकेशन चालू करें",
     installApp: "ऐप इंस्टॉल करें (PWA)",
     installDesc: "होम स्क्रीन पर MeKisan Partner जोड़ें।",
     installedBadge: "ऐप इंस्टॉल मोड में चल रहा है",
@@ -399,6 +417,12 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     notificationsAllowed: "Notifications enabled",
     notificationsBlocked: "Notifications blocked in browser settings",
     testAlert: "Test Alert",
+    notificationsOn: "Notifications ON",
+    notificationsOff: "Notifications OFF",
+    recentAlerts: "Recent Order Alerts",
+    noAlertsYet: "No order alerts yet.",
+    markAllRead: "Mark read",
+    tapToEnableNotifs: "Tap to enable live order notifications",
     installApp: "Install Partner App (PWA)",
     installDesc: "Add MeKisan Partner to your home screen for instant radar access.",
     installedBadge: "Running in installed app mode",

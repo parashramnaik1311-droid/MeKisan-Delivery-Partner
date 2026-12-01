@@ -102,11 +102,17 @@ function AuthCallbackHandler() {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
-              <ShieldCheck className="w-7 h-7" />
+            <div className="mx-auto w-20 h-20 rounded-2xl bg-white border border-emerald-100 p-2 flex items-center justify-center shadow-md">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/mk-delivery-logo.png"
+                alt="MK Delivery Partner"
+                className="w-full h-full object-contain"
+              />
             </div>
-            <h1 className="text-lg font-bold text-slate-900 dark:text-white">
-              Verifying Google Sign-In
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white flex items-center justify-center gap-1.5">
+              <ShieldCheck className="w-5 h-5 text-emerald-600" />
+              <span>Verifying Google Sign-In</span>
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />

@@ -1,11 +1,13 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bell,
+  BellOff,
   BellRing,
-  Bike,
+  CheckCheck,
   ClipboardList,
   Database,
   IndianRupee,
@@ -40,15 +42,30 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     toast,
     dismissToast,
     refreshPartner,
+    notificationsEnabled,
+    notifPermission,
+    alertLogs,
+    unreadCount,
+    enableNotifications,
+    toggleNotificationsEnabled,
+    markAlertsRead,
+    sendTestNotification,
   } = useApp();
+
+  const [bellOpen, setBellOpen] = useState(false);
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center mk-gradient text-white gap-3">
-        <div className="w-14 h-14 rounded-2xl bg-white/15 flex items-center justify-center">
-          <Bike className="w-7 h-7 animate-pulse text-[#FDD835]" />
+      <div className="min-h-screen flex flex-col items-center justify-center mk-gradient text-white gap-4">
+        <div className="w-20 h-20 rounded-[24px] bg-white p-2 flex items-center justify-center shadow-2xl">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/mk-delivery-logo.png"
+            alt="MK Delivery Partner"
+            className="w-full h-full object-contain"
+          />
         </div>
-        <Loader2 className="w-6 h-6 animate-spin" />
+        <Loader2 className="w-6 h-6 animate-spin text-[#FDD835]" />
       </div>
     );
   }
@@ -61,8 +78,18 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="min-h-screen flex items-center justify-center p-5 bg-[var(--background)]">
         <div className="max-w-md w-full rounded-[24px] bg-white dark:bg-[#102016] p-6 shadow-xl border border-amber-300 dark:border-amber-700 space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
-            <Database className="w-6 h-6" />
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-white border border-emerald-200 p-1.5 flex items-center justify-center shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/mk-delivery-logo.png"
+                alt="MK Delivery Partner"
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+              <Database className="w-5 h-5" />
+            </div>
           </div>
           <h1 className="text-lg font-extrabold text-slate-900 dark:text-white">
             Apply Database Migration 005
@@ -105,6 +132,8 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     { href: "/profile", label: t.navProfile, icon: User },
   ];
 
+  const isNotifActive = notificationsEnabled && notifPermission !== "denied";
+
   return (
     <div className="min-h-screen bg-[var(--background)] flex justify-center">
       <div className="w-full max-w-md min-h-screen flex flex-col relative pb-24">
@@ -112,8 +141,13 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 mk-gradient text-white px-4 pt-3.5 pb-4 rounded-b-[24px] shadow-lg">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-sm flex items-center justify-center shrink-0 border border-white/20">
-                <Bike className="w-5 h-5 text-[#FDD835]" />
+              <div className="w-11 h-11 rounded-2xl bg-white p-1 flex items-center justify-center shrink-0 shadow-md">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/mk-delivery-logo.png"
+                  alt="MK Delivery Partner"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -146,6 +180,38 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
                   </button>
                 ))}
               </div>
+
+              {/* Bell Notification Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setBellOpen((prev) => !prev);
+                  if (!bellOpen && unreadCount > 0) {
+                    markAlertsRead();
+                  }
+                }}
+                aria-label={t.notificationsTitle}
+                className="relative w-8 h-8 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25 transition-colors"
+              >
+                {isNotifActive ? (
+                  <Bell className="w-4 h-4 text-[#FDD835]" />
+                ) : (
+                  <BellOff className="w-4 h-4 text-white/75" />
+                )}
+                {unreadCount > 0 ? (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-black flex items-center justify-center shadow">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                ) : (
+                  <span
+                    className={`absolute top-1 right-1 w-2 h-2 rounded-full ${
+                      notifPermission === "granted" && notificationsEnabled
+                        ? "bg-emerald-400"
+                        : "bg-[#FDD835]"
+                    }`}
+                  />
+                )}
+              </button>
 
               {/* Theme toggle */}
               <button
@@ -202,6 +268,133 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </header>
+
+        {/* Bell Notification Drawer */}
+        {bellOpen && (
+          <div className="mx-4 mt-3 rounded-[24px] bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800 shadow-2xl p-4 space-y-3 z-30">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BellRing className="w-4 h-4 text-emerald-700 dark:text-[#FDD835]" />
+                <h2 className="text-xs font-extrabold text-slate-900 dark:text-white">
+                  {t.notificationsTitle}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBellOpen(false)}
+                className="p-1 rounded-full hover:bg-slate-100 dark:hover:bg-emerald-900/50"
+              >
+                <X className="w-4 h-4 text-slate-500" />
+              </button>
+            </div>
+
+            {/* Notification Controls */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleNotificationsEnabled}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
+                  notificationsEnabled
+                    ? "mk-gradient text-white shadow-sm"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                }`}
+              >
+                {notificationsEnabled ? (
+                  <Bell className="w-3.5 h-3.5 text-[#FDD835]" />
+                ) : (
+                  <BellOff className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {notificationsEnabled ? t.notificationsOn : t.notificationsOff}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={sendTestNotification}
+                className="py-2 px-3 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black shrink-0 shadow-sm"
+              >
+                {t.testAlert}
+              </button>
+            </div>
+
+            {notifPermission === "default" && (
+              <button
+                type="button"
+                onClick={enableNotifications}
+                className="w-full py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1.5"
+              >
+                <BellRing className="w-3.5 h-3.5" />
+                <span>{t.allowNotifications}</span>
+              </button>
+            )}
+
+            {/* Recent Alerts List */}
+            <div className="pt-2 border-t border-slate-100 dark:border-emerald-900/50 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  {t.recentAlerts}
+                </span>
+                {alertLogs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAlertsRead}
+                    className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1"
+                  >
+                    <CheckCheck className="w-3 h-3" />
+                    <span>{t.markAllRead}</span>
+                  </button>
+                )}
+              </div>
+
+              {alertLogs.length === 0 ? (
+                <p className="text-[11px] text-slate-400 text-center py-2">
+                  {t.noAlertsYet}
+                </p>
+              ) : (
+                <div className="max-h-44 overflow-y-auto space-y-1.5">
+                  {alertLogs.slice(0, 6).map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2 border border-slate-100 dark:border-emerald-900/50"
+                    >
+                      <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                        {item.body}
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        {new Date(item.createdAt).toLocaleTimeString("en-IN", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Quick Browser Notification Enable Strip if permission not granted yet */}
+        {notificationsEnabled && notifPermission === "default" && !bellOpen && (
+          <div className="mx-4 mt-3">
+            <button
+              type="button"
+              onClick={enableNotifications}
+              className="w-full rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left shadow-sm"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <BellRing className="w-4 h-4 text-amber-700 dark:text-[#FDD835] shrink-0" />
+                <span className="text-xs font-bold text-amber-950 dark:text-amber-100 truncate">
+                  {t.tapToEnableNotifs}
+                </span>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-[#FDD835] text-emerald-950 text-[10px] font-black shrink-0">
+                ON
+              </span>
+            </button>
+          </div>
+        )}
 
         {/* Live In-App Notification Toast */}
         {toast && (

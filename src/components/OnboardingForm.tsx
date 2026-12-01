@@ -128,14 +128,24 @@ export function OnboardingForm() {
   return (
     <div className="min-h-screen bg-[var(--background)] px-4 py-6">
       <div className="max-w-md mx-auto space-y-5">
-        <div className="rounded-[24px] mk-gradient p-6 text-white shadow-lg">
-          <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FDD835] text-emerald-950 mb-2">
-            {t.partnerTag}
-          </span>
-          <h1 className="text-xl font-extrabold">{t.onboardingTitle}</h1>
-          <p className="text-xs text-emerald-50/90 mt-1.5 leading-relaxed">
-            {t.onboardingSubtitle}
-          </p>
+        <div className="rounded-[24px] mk-gradient p-6 text-white shadow-lg flex items-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-md">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/mk-delivery-logo.png"
+              alt="MK Delivery Partner"
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div>
+            <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FDD835] text-emerald-950 mb-1.5">
+              {t.partnerTag}
+            </span>
+            <h1 className="text-xl font-extrabold leading-snug">{t.onboardingTitle}</h1>
+            <p className="text-xs text-emerald-50/90 mt-1 leading-relaxed">
+              {t.onboardingSubtitle}
+            </p>
+          </div>
         </div>
 
         <form

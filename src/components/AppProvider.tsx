@@ -22,6 +22,14 @@ interface ToastMessage {
   type?: "order" | "info" | "error";
 }
 
+export interface AlertLogItem {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+}
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -49,6 +57,14 @@ interface AppContextValue {
   showToast: (msg: Omit<ToastMessage, "id">) => void;
   dismissToast: () => void;
   notifyNewOrder: (order: Partial<DeliveryOrder>) => void;
+  notificationsEnabled: boolean;
+  notifPermission: NotificationPermission | "unsupported";
+  alertLogs: AlertLogItem[];
+  unreadCount: number;
+  enableNotifications: () => Promise<void>;
+  toggleNotificationsEnabled: () => Promise<void>;
+  markAlertsRead: () => void;
+  sendTestNotification: () => Promise<void>;
   seenOrderIdsRef: React.MutableRefObject<Set<string>>;
   canInstallPwa: boolean;
   isStandalone: boolean;
@@ -67,6 +83,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [migrationRequired, setMigrationRequired] = useState(false);
   const [togglingDuty, setTogglingDuty] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [notifPermission, setNotifPermission] = useState<
+    NotificationPermission | "unsupported"
+  >("default");
+  const [alertLogs, setAlertLogs] = useState<AlertLogItem[]>([]);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -101,6 +122,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (savedTheme === "dark") {
         setTheme("dark");
         document.documentElement.classList.add("dark");
+      }
+
+      const savedNotif = localStorage.getItem("mekisan_notif_enabled");
+      if (savedNotif === "false") {
+        setNotificationsEnabled(false);
+      }
+
+      if ("Notification" in window) {
+        setNotifPermission(Notification.permission);
+      } else {
+        setNotifPermission("unsupported");
       }
 
       const standalone =
@@ -253,14 +285,116 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const t = TRANSLATIONS[lang];
 
+  const appendAlertLog = useCallback((title: string, body: string) => {
+    const item: AlertLogItem = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      body,
+      createdAt: new Date().toISOString(),
+      read: false,
+    };
+    setAlertLogs((prev) => [item, ...prev].slice(0, 20));
+  }, []);
+
+  const markAlertsRead = useCallback(() => {
+    setAlertLogs((prev) => prev.map((a) => ({ ...a, read: true })));
+  }, []);
+
+  const unreadCount = useMemo(
+    () => alertLogs.filter((a) => !a.read).length,
+    [alertLogs]
+  );
+
+  const enableNotifications = useCallback(async () => {
+    setNotificationsEnabled(true);
+    localStorage.setItem("mekisan_notif_enabled", "true");
+
+    if (typeof window !== "undefined" && "Notification" in window) {
+      let perm = Notification.permission;
+      if (perm === "default") {
+        perm = await Notification.requestPermission();
+      }
+      setNotifPermission(perm);
+
+      if (perm === "granted") {
+        playOrderAlertSound();
+        showToast({
+          title: t.appName,
+          body: t.notificationsAllowed,
+          type: "info",
+        });
+        await triggerBrowserNotification({
+          title: t.appName,
+          body: t.notificationsAllowed,
+          tag: "mekisan-notif-enabled",
+          url: "/",
+        });
+      } else {
+        showToast({
+          title: t.appName,
+          body: t.notificationsBlocked,
+          type: "error",
+        });
+      }
+    }
+  }, [showToast, t.appName, t.notificationsAllowed, t.notificationsBlocked]);
+
+  const toggleNotificationsEnabled = useCallback(async () => {
+    if (notificationsEnabled) {
+      setNotificationsEnabled(false);
+      localStorage.setItem("mekisan_notif_enabled", "false");
+      showToast({
+        title: t.appName,
+        body: t.notificationsOff,
+        type: "info",
+      });
+    } else {
+      await enableNotifications();
+    }
+  }, [enableNotifications, notificationsEnabled, showToast, t.appName, t.notificationsOff]);
+
+  const sendTestNotification = useCallback(async () => {
+    setNotificationsEnabled(true);
+    localStorage.setItem("mekisan_notif_enabled", "true");
+
+    if (typeof window !== "undefined" && "Notification" in window) {
+      let perm = Notification.permission;
+      if (perm === "default") {
+        perm = await Notification.requestPermission();
+      }
+      setNotifPermission(perm);
+
+      const body = `${t.newOrderToast} • #MK-TEST • ₹45`;
+      playOrderAlertSound();
+      appendAlertLog(t.appName, body);
+      showToast({
+        title: t.appName,
+        body,
+        type: "order",
+      });
+
+      if (perm === "granted") {
+        await triggerBrowserNotification({
+          title: t.appName,
+          body,
+          tag: "mekisan-test-alert",
+          url: "/",
+        });
+      }
+    }
+  }, [appendAlertLog, showToast, t.appName, t.newOrderToast]);
+
   const notifyNewOrder = useCallback(
     (order: Partial<DeliveryOrder>) => {
+      if (!notificationsEnabled) return;
+
       const code = order.order_code ? `#${order.order_code}` : "";
       const village = order.village ? ` • ${order.village}` : "";
       const fee = order.delivery_fee ? ` • ₹${order.delivery_fee}` : "";
       const body = `${t.newOrderToast} ${code}${village}${fee}`.trim();
 
       playOrderAlertSound();
+      appendAlertLog(t.appName, body);
       showToast({
         title: t.appName,
         body,
@@ -268,13 +402,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
 
       triggerBrowserNotification({
-        title: `🛵 ${t.appName}`,
+        title: t.appName,
         body,
         tag: `order-${order.id || "new"}`,
         url: "/",
       });
     },
-    [showToast, t.appName, t.newOrderToast]
+    [appendAlertLog, notificationsEnabled, showToast, t.appName, t.newOrderToast]
   );
 
   // Periodic GPS location updates while partner is Online
@@ -315,6 +449,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTogglingDuty(true);
 
     const nextOnline = !partner.is_online;
+
+    // Request browser notification permission on the Go Online user gesture
+    if (
+      nextOnline &&
+      notificationsEnabled &&
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      Notification.permission === "default"
+    ) {
+      Notification.requestPermission()
+        .then((perm) => setNotifPermission(perm))
+        .catch(() => {});
+    }
+
     let lat = partner.lat;
     let lng = partner.lng;
 
@@ -344,7 +492,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setTogglingDuty(false);
     }
-  }, [authFetch, partner, togglingDuty]);
+  }, [authFetch, notificationsEnabled, partner, togglingDuty]);
 
   const signOut = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
@@ -387,6 +535,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast,
       dismissToast,
       notifyNewOrder,
+      notificationsEnabled,
+      notifPermission,
+      alertLogs,
+      unreadCount,
+      enableNotifications,
+      toggleNotificationsEnabled,
+      markAlertsRead,
+      sendTestNotification,
       seenOrderIdsRef,
       canInstallPwa: Boolean(deferredPrompt),
       isStandalone,
@@ -412,6 +568,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast,
       dismissToast,
       notifyNewOrder,
+      notificationsEnabled,
+      notifPermission,
+      alertLogs,
+      unreadCount,
+      enableNotifications,
+      toggleNotificationsEnabled,
+      markAlertsRead,
+      sendTestNotification,
       deferredPrompt,
       isStandalone,
       installPwa,
