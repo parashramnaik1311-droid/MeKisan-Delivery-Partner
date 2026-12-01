@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { BuyerQrPaymentCard } from "./BuyerQrPaymentCard";
+import { DirectionRouteMap } from "./DirectionRouteMap";
 import { buildGoogleMapsDirectionsUrl, buildWhatsAppUrl } from "@/lib/geo";
 import type { DeliveryOrder, OrderItem, OrderTrackingEvent } from "@/lib/types";
 
@@ -229,6 +230,9 @@ export function ActiveDeliveryCard({
       </div>
 
       <div className="p-4 space-y-4">
+        {/* Direction-Wise Map */}
+        <DirectionRouteMap order={order} compact />
+
         {/* Live Tracking Bar & Timeline */}
         <div className="rounded-2xl bg-emerald-50/70 dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">

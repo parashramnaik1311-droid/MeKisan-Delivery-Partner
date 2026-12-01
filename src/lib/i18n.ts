@@ -135,6 +135,16 @@ type Dict = {
   markPaymentReceived: string;
   paymentReceivedBadge: string;
   qrUpiLabel: string;
+  incomingOrderTitle: string;
+  pickupLocationLabel: string;
+  dropLocationLabel: string;
+  slideToAccept: string;
+  slideToReject: string;
+  slideHint: string;
+  orderRejectedToast: string;
+  openTurnByTurn: string;
+  routeMapTitle: string;
+  previewOrderAlert: string;
   installApp: string;
   installDesc: string;
   installedBadge: string;
@@ -281,6 +291,16 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     markPaymentReceived: "पेमेंट मिळाले (Confirm)",
     paymentReceivedBadge: "पेमेंट प्राप्त ✓",
     qrUpiLabel: "पेमेंट UPI ID",
+    incomingOrderTitle: "नवीन ऑर्डर अलर्ट!",
+    pickupLocationLabel: "पिकअप ठिकाण (दुकान)",
+    dropLocationLabel: "डिलिव्हरी ठिकाण (शेतकरी)",
+    slideToAccept: "स्वीकारा →",
+    slideToReject: "← नाकारा",
+    slideHint: "स्वीकारण्यासाठी उजवीकडे किंवा नाकारण्यासाठी डावीकडे स्लाइड करा",
+    orderRejectedToast: "ऑर्डर नाकारली (Skipped).",
+    openTurnByTurn: "Google Maps मध्ये मार्ग पहा",
+    routeMapTitle: "पिकअप ते डिलिव्हरी मार्ग नकाशा",
+    previewOrderAlert: "ऑर्डर अलर्ट स्लाइडर पहा",
     installApp: "अ‍ॅप इन्स्टॉल करा (PWA)",
     installDesc: "होम स्क्रीनवर MeKisan Partner जोडा.",
     installedBadge: "अ‍ॅप इन्स्टॉल मोडमध्ये सुरू आहे",
@@ -436,6 +456,16 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     markPaymentReceived: "पेमेंट प्राप्त हुआ (Confirm)",
     paymentReceivedBadge: "पेमेंट प्राप्त ✓",
     qrUpiLabel: "पेमेंट UPI ID",
+    incomingOrderTitle: "नया ऑर्डर अलर्ट!",
+    pickupLocationLabel: "पिकअप स्थान (दुकान)",
+    dropLocationLabel: "डिलीवरी स्थान (किसान)",
+    slideToAccept: "स्वीकारें →",
+    slideToReject: "← अस्वीकार",
+    slideHint: "स्वीकार करने के लिए दाएं या अस्वीकार करने के लिए बाएं स्लाइड करें",
+    orderRejectedToast: "ऑर्डर अस्वीकार किया गया।",
+    openTurnByTurn: "Google Maps में रास्ता देखें",
+    routeMapTitle: "पिकअप से डिलीवरी रूट मैप",
+    previewOrderAlert: "ऑर्डर अलर्ट स्लाइडर देखें",
     installApp: "ऐप इंस्टॉल करें (PWA)",
     installDesc: "होम स्क्रीन पर MeKisan Partner जोड़ें।",
     installedBadge: "ऐप इंस्टॉल मोड में चल रहा है",
@@ -591,6 +621,16 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     markPaymentReceived: "Mark Payment Received",
     paymentReceivedBadge: "Payment Received ✓",
     qrUpiLabel: "Receiving UPI ID",
+    incomingOrderTitle: "New Order Placed!",
+    pickupLocationLabel: "Pickup Location (Shop)",
+    dropLocationLabel: "Deliver To (Farmer)",
+    slideToAccept: "Accept →",
+    slideToReject: "← Reject",
+    slideHint: "Slide right to Accept or left to Reject",
+    orderRejectedToast: "Order skipped / rejected.",
+    openTurnByTurn: "Open Turn-by-Turn Route",
+    routeMapTitle: "Pickup → Delivery Direction Map",
+    previewOrderAlert: "Preview Order Slider",
     installApp: "Install Partner App (PWA)",
     installDesc: "Add MeKisan Partner to your home screen for instant radar access.",
     installedBadge: "Running in installed app mode",

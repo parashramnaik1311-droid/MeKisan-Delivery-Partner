@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
-  BellRing,
   IndianRupee,
   Loader2,
   MapPin,
@@ -13,11 +12,11 @@ import {
   Radar,
   RefreshCw,
   Store,
-  X,
 } from "lucide-react";
 import { MobileShell } from "@/components/MobileShell";
 import { ActiveDeliveryCard } from "@/components/ActiveDeliveryCard";
 import { BuyerQrPaymentCard } from "@/components/BuyerQrPaymentCard";
+import { IncomingOrderAlertModal } from "@/components/IncomingOrderAlertModal";
 import { useApp } from "@/components/AppProvider";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { DeliveryOrder } from "@/lib/types";
@@ -42,7 +41,9 @@ export default function RadarHomePage() {
   const [loading, setLoading] = useState(true);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [showQuickQr, setShowQuickQr] = useState(false);
+  const [isPreviewAlert, setIsPreviewAlert] = useState(false);
   const initialLoadDoneRef = useRef(false);
+  const rejectedOrderIdsRef = useRef<Set<string>>(new Set());
 
   const fetchRadar = useCallback(
     async (silent = false) => {
@@ -66,8 +67,12 @@ export default function RadarHomePage() {
         // Notify on newly arrived available orders while partner is Online
         if (initialLoadDoneRef.current && partner.is_online) {
           for (const ord of nextAvail) {
-            if (!seenOrderIdsRef.current.has(ord.id)) {
+            if (
+              !seenOrderIdsRef.current.has(ord.id) &&
+              !rejectedOrderIdsRef.current.has(ord.id)
+            ) {
               seenOrderIdsRef.current.add(ord.id);
+              setIsPreviewAlert(false);
               setIncomingAlertOrder(ord);
               notifyNewOrder(ord);
             }
@@ -165,52 +170,97 @@ export default function RadarHomePage() {
     }
   };
 
+  // Listen for manual "Preview Order Slider" event from Bell Drawer
+  useEffect(() => {
+    if (!partner) return;
+    const handlePreview = () => {
+      const sampleOrder: DeliveryOrder = availableOrders[0] || {
+        id: "demo-order-preview",
+        order_code: "MK-2048",
+        farmer_name: "Ramesh Patil",
+        mobile: "9876543210",
+        village: partner.village || "Baramati",
+        shop_id: "demo-shop",
+        items: [
+          { name: "IFFCO Urea 45kg", quantity: 2, unit: "Bags", price: 534 },
+          { name: "Hybrid Maize Seed", quantity: 1, unit: "Packet", price: 420 },
+        ],
+        total_amount: 954,
+        delivery_mode: "delivery",
+        status: "accepted",
+        delivery_partner_id: null,
+        delivery_status: "ready_for_pickup",
+        delivery_fee: 50,
+        pickup_otp: null,
+        delivery_otp: null,
+        picked_up_at: null,
+        delivered_at: null,
+        partner_lat: partner.lat,
+        partner_lng: partner.lng,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        shop: {
+          id: "demo-shop",
+          shop_name: "Shri Krishi Seva Kendra",
+          village: partner.village || "Baramati",
+          district: partner.district || "Pune",
+          address: "Main Market Road",
+          phone: "9876500000",
+          lat: partner.lat ?? 18.1514,
+          lng: partner.lng ?? 74.5777,
+        },
+        distance_km: 2.4,
+      };
+      setIsPreviewAlert(availableOrders.length === 0);
+      setIncomingAlertOrder(sampleOrder);
+      notifyNewOrder(sampleOrder);
+    };
+
+    window.addEventListener("mekisan:preview-order-alert", handlePreview);
+    return () => {
+      window.removeEventListener("mekisan:preview-order-alert", handlePreview);
+    };
+  }, [availableOrders, notifyNewOrder, partner]);
+
+  const handleRejectOrder = (orderId: string) => {
+    rejectedOrderIdsRef.current.add(orderId);
+    setIncomingAlertOrder(null);
+    setIsPreviewAlert(false);
+    setAvailableOrders((prev) => prev.filter((o) => o.id !== orderId));
+    showToast({
+      title: t.appName,
+      body: t.orderRejectedToast,
+      type: "info",
+    });
+  };
+
   return (
     <MobileShell>
-      {/* Prominent Incoming New Order Alert Banner */}
+      {/* Full Incoming Order Alert Modal with Direction Map & Big Accept/Reject Slider */}
       {incomingAlertOrder && !activeOrder && (
-        <section className="rounded-[24px] bg-emerald-950 text-white p-4 border-2 border-[#FDD835] shadow-2xl space-y-3 animate-pulse">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-[#FDD835] text-emerald-950 flex items-center justify-center shrink-0">
-                <BellRing className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-xs font-black text-[#FDD835]">
-                  {t.newOrderToast}
-                </p>
-                <p className="text-xs font-bold text-white">
-                  {incomingAlertOrder.order_code || incomingAlertOrder.id.slice(0, 8)} •{" "}
-                  {incomingAlertOrder.shop?.shop_name || "Agro Shop"} →{" "}
-                  {incomingAlertOrder.village || "Village"}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIncomingAlertOrder(null)}
-              className="p-1 text-white/70 hover:text-white"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <span className="px-3 py-1 rounded-xl bg-white/15 text-xs font-black text-[#FDD835]">
-              +₹{incomingAlertOrder.delivery_fee ?? 40}
-            </span>
-            <button
-              type="button"
-              disabled={claimingId !== null}
-              onClick={() => handleAcceptOrder(incomingAlertOrder.id)}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black"
-            >
-              {claimingId === incomingAlertOrder.id
-                ? t.accepting
-                : t.acceptDelivery}
-            </button>
-          </div>
-        </section>
+        <IncomingOrderAlertModal
+          order={incomingAlertOrder}
+          isPreview={isPreviewAlert}
+          busy={claimingId === incomingAlertOrder.id}
+          onAccept={() => {
+            if (isPreviewAlert) {
+              setIncomingAlertOrder(null);
+              setIsPreviewAlert(false);
+              showToast({
+                title: t.appName,
+                body: "Demo order accepted!",
+                type: "info",
+              });
+              return;
+            }
+            void handleAcceptOrder(incomingAlertOrder.id);
+          }}
+          onReject={() => handleRejectOrder(incomingAlertOrder.id)}
+          onClose={() => {
+            setIncomingAlertOrder(null);
+            setIsPreviewAlert(false);
+          }}
+        />
       )}
 
       {/* Today's Stats Strip */}
@@ -427,23 +477,36 @@ export default function RadarHomePage() {
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={claimingId !== null || Boolean(activeOrder)}
-                  onClick={() => handleAcceptOrder(order.id)}
-                  className="w-full py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-md hover:opacity-95 disabled:opacity-50"
-                >
-                  {claimingId === order.id && (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  )}
-                  <span>
-                    {claimingId === order.id
-                      ? t.accepting
-                      : activeOrder
-                      ? t.activeOrderExists
-                      : t.acceptDelivery}
-                  </span>
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={claimingId !== null || Boolean(activeOrder)}
+                    onClick={() => {
+                      setIsPreviewAlert(false);
+                      setIncomingAlertOrder(order);
+                    }}
+                    className="py-3 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold"
+                  >
+                    {t.routeMapTitle.split(" ")[0]} / {t.slideToReject.replace("← ", "")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={claimingId !== null || Boolean(activeOrder)}
+                    onClick={() => handleAcceptOrder(order.id)}
+                    className="py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-md hover:opacity-95 disabled:opacity-50"
+                  >
+                    {claimingId === order.id && (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    )}
+                    <span>
+                      {claimingId === order.id
+                        ? t.accepting
+                        : activeOrder
+                        ? t.activeOrderExists
+                        : t.acceptDelivery}
+                    </span>
+                  </button>
+                </div>
               </article>
             ))}
           </div>

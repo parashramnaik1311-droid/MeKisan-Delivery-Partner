@@ -318,6 +318,20 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
 
+            {pathname === "/" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBellOpen(false);
+                  window.dispatchEvent(new CustomEvent("mekisan:preview-order-alert"));
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-emerald-900 text-[#FDD835] text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <BellRing className="w-3.5 h-3.5" />
+                <span>{t.previewOrderAlert}</span>
+              </button>
+            )}
+
             {notifPermission === "default" && (
               <button
                 type="button"
