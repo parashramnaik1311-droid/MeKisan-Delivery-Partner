@@ -38,6 +38,7 @@ export default function RadarHomePage() {
   const [incomingAlertOrder, setIncomingAlertOrder] =
     useState<DeliveryOrder | null>(null);
   const [todayStats, setTodayStats] = useState({ deliveries: 0, earnings: 0 });
+  const [waitingAvailableCount, setWaitingAvailableCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [showQuickQr, setShowQuickQr] = useState(false);
@@ -68,6 +69,7 @@ export default function RadarHomePage() {
 
         setActiveOrders(nextActiveList);
         setAvailableOrders(nextAvail);
+        setWaitingAvailableCount(Number(data.waitingAvailableCount ?? nextAvail.length));
         setTodayStats(nextStats);
 
         // Notify on newly arrived available orders while partner is Online
@@ -316,6 +318,39 @@ export default function RadarHomePage() {
         </div>
       </section>
 
+      {/* Active Accepted Orders — Front and center at top of Home Screen */}
+      {activeOrders.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-sm font-extrabold text-emerald-950 dark:text-white flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{t.activeDelivery}</span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                {activeOrders.length}
+              </span>
+            </h2>
+          </div>
+          <div className="space-y-4">
+            {activeOrders.map((ord) => (
+              <ActiveDeliveryCard
+                key={ord.id}
+                order={ord}
+                onUpdated={(updated) => {
+                  if (!updated) {
+                    setActiveOrders((prev) => prev.filter((x) => x.id !== ord.id));
+                    void fetchRadar(true);
+                  } else {
+                    setActiveOrders((prev) =>
+                      prev.map((x) => (x.id === updated.id ? updated : x))
+                    );
+                  }
+                }}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Quick Buyer Payment QR Generator Trigger */}
       <section className="space-y-2.5">
         <button
@@ -354,7 +389,7 @@ export default function RadarHomePage() {
         )}
       </section>
 
-      {/* Radar Active & Available Orders Feed */}
+      {/* Radar Available Nearby Orders Feed */}
       <section className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
@@ -367,9 +402,9 @@ export default function RadarHomePage() {
             <div>
               <h2 className="text-sm font-extrabold text-slate-900 dark:text-white leading-tight flex items-center gap-1.5">
                 <span>{t.availableOrders}</span>
-                {activeOrders.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
-                    Active ({activeOrders.length})
+                {availableOrders.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#FDD835] text-emerald-950 text-[10px] font-black">
+                    {availableOrders.length}
                   </span>
                 )}
               </h2>
@@ -389,33 +424,18 @@ export default function RadarHomePage() {
           </button>
         </div>
 
-        {/* Active Accepted Orders visible inside Radar with full status update actions */}
-        {activeOrders.length > 0 && (
-          <div className="space-y-4">
-            {activeOrders.map((ord) => (
-              <ActiveDeliveryCard
-                key={ord.id}
-                order={ord}
-                onUpdated={(updated) => {
-                  if (!updated) {
-                    setActiveOrders((prev) => prev.filter((x) => x.id !== ord.id));
-                    void fetchRadar(true);
-                  } else {
-                    setActiveOrders((prev) =>
-                      prev.map((x) => (x.id === updated.id ? updated : x))
-                    );
-                  }
-                }}
-              />
-            ))}
-          </div>
-        )}
-
         {!partner?.is_online && (
           <div className="rounded-[24px] mk-gradient-subtle border border-emerald-300/70 dark:border-emerald-800 p-4 flex items-center justify-between gap-3">
-            <p className="text-xs font-bold text-emerald-950 dark:text-emerald-100">
-              {t.goOnlineHint}
-            </p>
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-emerald-950 dark:text-emerald-100">
+                {t.goOnlineHint}
+              </p>
+              {waitingAvailableCount > 0 && (
+                <p className="text-[11px] font-black text-emerald-700 dark:text-[#FDD835]">
+                  {waitingAvailableCount} ऑर्डर जवळ उपलब्ध आहेत!
+                </p>
+              )}
+            </div>
             <button
               type="button"
               disabled={togglingDuty}

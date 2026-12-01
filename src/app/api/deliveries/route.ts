@@ -380,15 +380,14 @@ async function assignConcentricDispatch(
       }
     }
 
-    // Show order to the prioritized partner (or if shop has no GPS/single online partner)
-    if (!activeOfferPartnerId || activeOfferPartnerId === currentPartner.id) {
-      visibleToCurrentPartner.push({
-        ...ord,
-        offered_partner_id: activeOfferPartnerId,
-        offer_expires_at: activeOfferExpires ? new Date(activeOfferExpires).toISOString() : null,
-        search_radius_m: chosenRadiusM,
-      });
-    }
+    // Always show non-declined available orders on partner's Radar so an active order is never hidden
+    // (while still marking offered_partner_id for priority incoming popup alerts)
+    visibleToCurrentPartner.push({
+      ...ord,
+      offered_partner_id: activeOfferPartnerId,
+      offer_expires_at: activeOfferExpires ? new Date(activeOfferExpires).toISOString() : null,
+      search_radius_m: chosenRadiusM,
+    });
   }
 
   return visibleToCurrentPartner;
@@ -456,33 +455,44 @@ export async function GET(request: Request) {
     .select("*")
     .eq("delivery_mode", "delivery")
     .eq("delivery_partner_id", p.id)
-    .not("status", "in", "(cancelled,rejected,delivered)")
     .or("order_code.is.null,order_code.not.like.ENQ-%")
-    .order("created_at", { ascending: false })
-    .limit(20);
+    .order("updated_at", { ascending: false })
+    .limit(30);
 
   if (activeErr) {
     return jsonNoStore({ error: activeErr.message }, { status: 500 });
   }
 
   const activeRows = (activeRowsRaw ?? []).filter(
-    (row) => row.delivery_status !== "delivered"
+    (row) =>
+      row.status !== "cancelled" &&
+      row.status !== "rejected" &&
+      row.status !== "delivered" &&
+      row.delivery_status !== "delivered"
   );
 
-  // 2. Available nearby orders (accepted by shop, unclaimed, not ENQ-%)
-  const { data: availRows, error: availErr } = await supabase
+  // 2. Available nearby orders (accepted by shop or ready_for_pickup, unclaimed, not ENQ-%)
+  const { data: availRowsRaw, error: availErr } = await supabase
     .from("orders")
     .select("*")
     .eq("delivery_mode", "delivery")
-    .eq("status", "accepted")
     .is("delivery_partner_id", null)
     .or("order_code.is.null,order_code.not.like.ENQ-%")
     .order("created_at", { ascending: false })
-    .limit(50);
+    .limit(60);
 
   if (availErr) {
     return jsonNoStore({ error: availErr.message }, { status: 500 });
   }
+
+  const availRows = (availRowsRaw ?? []).filter(
+    (row) =>
+      (row.status === "accepted" || row.delivery_status === "ready_for_pickup") &&
+      row.status !== "cancelled" &&
+      row.status !== "rejected" &&
+      row.status !== "delivered" &&
+      row.delivery_status !== "delivered"
+  );
 
   // 3. Today's stats for this partner
   const todayStartIso = getTodayStartIstIso();
@@ -511,7 +521,7 @@ export async function GET(request: Request) {
   // 4. Optional history list
   let historyOrders: DeliveryOrder[] = [];
   if (scope === "history") {
-    let query = supabase
+    const { data: histRows, error: histErr } = await supabase
       .from("orders")
       .select("*")
       .eq("delivery_mode", "delivery")
@@ -520,20 +530,25 @@ export async function GET(request: Request) {
       .order("updated_at", { ascending: false })
       .limit(100);
 
-    if (filter === "active") {
-      query = query.not("status", "in", "(cancelled,rejected,delivered)");
-    } else if (filter === "completed") {
-      query = query.or("delivery_status.eq.delivered,status.eq.delivered");
-    }
-
-    const { data: histRows, error: histErr } = await query;
     if (histErr) {
       return jsonNoStore({ error: histErr.message }, { status: 500 });
     }
-    const filteredHistRows =
-      filter === "active"
-        ? (histRows ?? []).filter((r) => r.delivery_status !== "delivered")
-        : histRows ?? [];
+
+    const filteredHistRows = (histRows ?? []).filter((r) => {
+      const isCancelledOrRejected =
+        r.status === "cancelled" || r.status === "rejected";
+      const isDelivered =
+        !isCancelledOrRejected &&
+        (r.delivery_status === "delivered" || r.status === "delivered");
+      if (filter === "active") {
+        return !isCancelledOrRejected && !isDelivered;
+      }
+      if (filter === "completed") {
+        return isDelivered;
+      }
+      return true;
+    });
+
     historyOrders = await enrichOrders(
       supabase,
       filteredHistRows as RawOrderRow[],
@@ -579,6 +594,7 @@ export async function GET(request: Request) {
     activeOrder: enrichedActive[0] ?? null,
     activeOrders: enrichedActive,
     availableOrders: dispatchedOrders,
+    waitingAvailableCount: availRows.length,
     historyOrders,
     todayStats,
   });
@@ -600,7 +616,14 @@ export async function PATCH(request: Request) {
       | "out_for_delivery"
       | "verify_otp"
       | "collect_payment"
-      | "deliver";
+      | "deliver"
+      | "update_status";
+    targetStatus?:
+      | "assigned"
+      | "picked_up"
+      | "out_for_delivery"
+      | "delivered"
+      | "cancelled";
     otp?: string;
     orderCode?: string;
     cancelReason?: string;
@@ -1077,6 +1100,115 @@ export async function PATCH(request: Request) {
     const enriched = await enrichOrders(
       supabase,
       delivered ? [delivered as RawOrderRow] : [],
+      p.lat,
+      p.lng,
+      true
+    );
+    return jsonNoStore({ order: enriched[0] ?? null });
+  }
+
+  if (action === "update_status") {
+    const target = body.targetStatus;
+    const validTargets = new Set([
+      "assigned",
+      "picked_up",
+      "out_for_delivery",
+      "delivered",
+      "cancelled",
+    ]);
+    if (!target || !validTargets.has(target)) {
+      return jsonNoStore({ error: "Invalid targetStatus" }, { status: 400 });
+    }
+
+    const { data: existing, error: fetchErr } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("id", orderId)
+      .eq("delivery_partner_id", p.id)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      return jsonNoStore({ error: "Assigned order not found" }, { status: 404 });
+    }
+
+    const primaryPatch: Record<string, unknown> = {
+      partner_lat: partnerLat,
+      partner_lng: partnerLng,
+      updated_at: nowIso,
+    };
+    const fallbackPatch: Record<string, unknown> = {
+      partner_lat: partnerLat,
+      partner_lng: partnerLng,
+      updated_at: nowIso,
+    };
+
+    if (target === "assigned") {
+      primaryPatch.status = "accepted";
+      primaryPatch.delivery_status = "assigned";
+      fallbackPatch.status = "accepted";
+      fallbackPatch.delivery_status = "assigned";
+    } else if (target === "picked_up") {
+      primaryPatch.status = "accepted";
+      primaryPatch.delivery_status = "picked_up";
+      primaryPatch.picked_up_at = existing.picked_up_at || nowIso;
+      fallbackPatch.status = "accepted";
+      fallbackPatch.delivery_status = "picked_up";
+      fallbackPatch.picked_up_at = existing.picked_up_at || nowIso;
+    } else if (target === "out_for_delivery") {
+      primaryPatch.status = "accepted";
+      primaryPatch.delivery_status = "out_for_delivery";
+      primaryPatch.picked_up_at = existing.picked_up_at || nowIso;
+      fallbackPatch.status = "accepted";
+      fallbackPatch.delivery_status = "out_for_delivery";
+      fallbackPatch.picked_up_at = existing.picked_up_at || nowIso;
+    } else if (target === "delivered") {
+      primaryPatch.status = "delivered";
+      primaryPatch.delivery_status = "delivered";
+      primaryPatch.delivered_at = existing.delivered_at || nowIso;
+      fallbackPatch.status = "delivered";
+      fallbackPatch.delivery_status = "delivered";
+      fallbackPatch.delivered_at = existing.delivered_at || nowIso;
+    } else if (target === "cancelled") {
+      const reason = String(body.cancelReason || "Cancelled by partner").trim();
+      primaryPatch.status = "cancelled";
+      primaryPatch.cancel_reason = reason;
+      primaryPatch.cancelled_by = "partner";
+      primaryPatch.cancelled_at = nowIso;
+      fallbackPatch.status = "cancelled";
+    }
+
+    const { data: updated, error: updErr } = await safeUpdateOrder(
+      supabase,
+      orderId,
+      primaryPatch,
+      fallbackPatch
+    );
+
+    if (updErr) {
+      return jsonNoStore({ error: updErr.message }, { status: 500 });
+    }
+
+    if (target === "delivered" && existing.status !== "delivered") {
+      try {
+        await supabase
+          .from("delivery_partners")
+          .update({ completed_deliveries: (p.completed_deliveries ?? 0) + 1 })
+          .eq("id", p.id);
+      } catch {}
+    }
+
+    await logTrackingEvent(supabase, {
+      orderId,
+      partnerId: p.id,
+      status: target,
+      lat: partnerLat,
+      lng: partnerLng,
+      note: `Status updated to ${target} by ${p.full_name}`,
+    });
+
+    const enriched = await enrichOrders(
+      supabase,
+      updated ? [updated as RawOrderRow] : [],
       p.lat,
       p.lng,
       true
