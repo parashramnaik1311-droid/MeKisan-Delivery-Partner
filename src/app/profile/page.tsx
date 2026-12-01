@@ -64,16 +64,13 @@ export default function ProfilePage() {
     partner?.selfie_url ?? null
   );
 
-  // Bank Details
+  // Encrypted Bank Details (No UPI ID — Company handles payouts & settlement)
   const [bankAccountHolder, setBankAccountHolder] = useState(
     partner?.bank_account_holder || partner?.full_name || ""
   );
-  const [bankAccountNumber, setBankAccountNumber] = useState(
-    partner?.bank_account_number || ""
-  );
+  const [bankAccountNumber, setBankAccountNumber] = useState("");
   const [bankIfsc, setBankIfsc] = useState(partner?.bank_ifsc || "");
   const [bankName, setBankName] = useState(partner?.bank_name || "");
-  const [upiId, setUpiId] = useState(partner?.upi_id || "");
 
   const [saving, setSaving] = useState(false);
 
@@ -81,24 +78,27 @@ export default function ProfilePage() {
     e.preventDefault();
     setSaving(true);
     try {
+      const payload: Record<string, unknown> = {
+        full_name: fullName.trim(),
+        phone: phone.replace(/\D/g, ""),
+        vehicle_type: vehicleType,
+        vehicle_number: vehicleNumber.trim().toUpperCase(),
+        village: village.trim(),
+        district,
+        aadhaar_front_url: aadhaarFrontUrl,
+        aadhaar_back_url: aadhaarBackUrl,
+        selfie_url: selfieUrl,
+        bank_account_holder: bankAccountHolder.trim(),
+        bank_ifsc: bankIfsc.trim().toUpperCase(),
+        bank_name: bankName.trim(),
+      };
+      const cleanNewAcc = bankAccountNumber.replace(/\D/g, "");
+      if (cleanNewAcc) {
+        payload.bank_account_number = cleanNewAcc;
+      }
       const res = await authFetch("/api/partner", {
         method: "PATCH",
-        body: JSON.stringify({
-          full_name: fullName.trim(),
-          phone: phone.replace(/\D/g, ""),
-          vehicle_type: vehicleType,
-          vehicle_number: vehicleNumber.trim().toUpperCase(),
-          village: village.trim(),
-          district,
-          aadhaar_front_url: aadhaarFrontUrl,
-          aadhaar_back_url: aadhaarBackUrl,
-          selfie_url: selfieUrl,
-          bank_account_holder: bankAccountHolder.trim(),
-          bank_account_number: bankAccountNumber.replace(/\s+/g, ""),
-          bank_ifsc: bankIfsc.trim().toUpperCase(),
-          bank_name: bankName.trim(),
-          upi_id: upiId.trim(),
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -301,12 +301,17 @@ export default function ProfilePage() {
           />
         </div>
 
-        {/* Bank Account Details */}
+        {/* Encrypted Bank Account Details (No UPI ID) */}
         <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
-          <h3 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-            <Landmark className="w-4 h-4" />
-            <span>{t.bankSectionTitle}</span>
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+              <Landmark className="w-4 h-4" />
+              <span>{t.bankSectionTitle}</span>
+            </h3>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[9.5px] font-extrabold">
+              AES-256 Encrypted 🔒
+            </span>
+          </div>
 
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
@@ -328,12 +333,18 @@ export default function ProfilePage() {
               <input
                 type="text"
                 inputMode="numeric"
+                placeholder={partner?.bank_account_number || "Enter Account No."}
                 value={bankAccountNumber}
                 onChange={(e) =>
                   setBankAccountNumber(e.target.value.replace(/\D/g, ""))
                 }
                 className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
               />
+              {partner?.bank_account_number && !bankAccountNumber && (
+                <p className="mt-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                  Saved: {partner.bank_account_number}
+                </p>
+              )}
             </div>
 
             <div>
@@ -350,31 +361,16 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {t.bankName}
-              </label>
-              <input
-                type="text"
-                value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {t.upiIdOptional}
-              </label>
-              <input
-                type="text"
-                placeholder="name@okaxis"
-                value={upiId}
-                onChange={(e) => setUpiId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
-              />
-            </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+              {t.bankName}
+            </label>
+            <input
+              type="text"
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+            />
           </div>
         </div>
 

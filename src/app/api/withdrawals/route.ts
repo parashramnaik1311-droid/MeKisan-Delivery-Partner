@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
+import { decryptBankValue, maskBankAccountNumber } from "@/lib/crypto";
 import type { DeliveryPartner, WithdrawalRecord } from "@/lib/types";
 
 function isRealOrder(row: { order_code?: string | null }): boolean {
@@ -116,14 +117,15 @@ export async function POST(request: Request) {
   }
 
   const partner = partnerRow as DeliveryPartner;
-  if (
-    !partner.bank_account_holder?.trim() ||
-    !partner.bank_account_number?.trim() ||
-    !partner.bank_ifsc?.trim()
-  ) {
+  const bankHolder = decryptBankValue(partner.bank_account_holder);
+  const bankAccNum = decryptBankValue(partner.bank_account_number);
+  const bankIfsc = decryptBankValue(partner.bank_ifsc).toUpperCase();
+  const bankName = decryptBankValue(partner.bank_name);
+
+  if (!bankHolder || !bankAccNum || !bankIfsc) {
     return NextResponse.json(
       {
-        error: "Please save your bank account details in Profile before withdrawing.",
+        error: "Please save your encrypted bank account details in Profile before withdrawing.",
         code: "BANK_DETAILS_MISSING",
       },
       { status: 400 }
@@ -153,11 +155,11 @@ export async function POST(request: Request) {
       .insert({
         partner_id: partner.id,
         amount,
-        bank_account_holder: partner.bank_account_holder.trim(),
-        bank_account_number: partner.bank_account_number.trim(),
-        bank_ifsc: partner.bank_ifsc.trim().toUpperCase(),
-        bank_name: partner.bank_name?.trim() || null,
-        upi_id: partner.upi_id?.trim() || null,
+        bank_account_holder: bankHolder,
+        bank_account_number: maskBankAccountNumber(bankAccNum),
+        bank_ifsc: bankIfsc,
+        bank_name: bankName || null,
+        upi_id: null,
         status: "transferred",
         reference_id: referenceId,
         transferred_at: nowIso,

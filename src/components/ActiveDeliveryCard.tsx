@@ -21,6 +21,7 @@ import { useApp } from "./AppProvider";
 import { BuyerQrPaymentCard } from "./BuyerQrPaymentCard";
 import { DirectionRouteMap } from "./DirectionRouteMap";
 import { buildGoogleMapsDirectionsUrl, buildWhatsAppUrl } from "@/lib/geo";
+import { COMPANY_PAYEE_NAME, COMPANY_UPI_ID } from "@/lib/company";
 import type { DeliveryOrder, OrderItem, OrderTrackingEvent } from "@/lib/types";
 
 function formatItemLabel(item: OrderItem): string {
@@ -46,7 +47,7 @@ export function ActiveDeliveryCard({
   order: DeliveryOrder;
   onUpdated: (updated: DeliveryOrder | null) => void;
 }) {
-  const { t, partner, authFetch, showToast } = useApp();
+  const { t, authFetch, showToast } = useApp();
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [otpInput, setOtpInput] = useState("");
   const [otpError, setOtpError] = useState<string | null>(null);
@@ -266,9 +267,9 @@ export function ActiveDeliveryCard({
     }
     try {
       const QRCode = (await import("qrcode")).default;
-      const targetUpi = partner?.upi_id?.trim() || "mekisan.delivery@okaxis";
+      const targetUpi = COMPANY_UPI_ID;
       const amt = Math.max(1, Number(order.total_amount ?? 0));
-      const payee = partner?.full_name || "MeKisan Delivery Partner";
+      const payee = COMPANY_PAYEE_NAME;
       const upiUri = `upi://pay?pa=${encodeURIComponent(targetUpi)}&pn=${encodeURIComponent(
         payee
       )}&am=${amt.toFixed(2)}&cu=INR&tn=${encodeURIComponent(
@@ -736,7 +737,10 @@ export function ActiveDeliveryCard({
                             className="w-44 h-44 rounded-xl bg-white p-1.5 shadow"
                           />
                           <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 text-center">
-                            शेतकऱ्याला हा QR स्कॅन करून ₹{order.total_amount ?? 0} भरण्यास सांगा
+                            कंपनीच्या QR वर ₹{order.total_amount ?? 0} भरण्यास सांगा ({COMPANY_UPI_ID})
+                          </p>
+                          <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 text-center">
+                            {COMPANY_PAYEE_NAME} • तुमचे डिलिव्हरी चार्जेस Admin Panel द्वारे ऑटो-क्रेडिट होतील
                           </p>
                           <button
                             type="button"

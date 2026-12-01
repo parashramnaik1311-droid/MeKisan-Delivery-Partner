@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
+import { COMPANY_PAYEE_NAME, COMPANY_UPI_ID } from "@/lib/company";
 import type { DeliveryOrder } from "@/lib/types";
 
 interface BuyerQrPaymentCardProps {
@@ -54,32 +55,29 @@ export function BuyerQrPaymentCard({
   onPaymentCollected,
   onClose,
 }: BuyerQrPaymentCardProps) {
-  const { t, partner, authFetch, showToast } = useApp();
+  const { t, authFetch, showToast } = useApp();
 
   const [orderCode, setOrderCode] = useState(initialOrder?.order_code || "");
   const [matchedOrder, setMatchedOrder] = useState<DeliveryOrder | null>(initialOrder);
   const [amountInput, setAmountInput] = useState(
     initialOrder?.total_amount ? String(initialOrder.total_amount) : ""
   );
-  const [upiId, setUpiId] = useState(
-    partner?.upi_id?.trim() || "mekisan.delivery@okaxis"
-  );
+  const upiId = COMPANY_UPI_ID;
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  const payeeName = partner?.full_name || "MeKisan Delivery Partner";
+  const payeeName = COMPANY_PAYEE_NAME;
 
-  // Auto-generate when initialized with an active order
+  // Auto-generate when initialized with an active order (ALWAYS Company Official QR)
   useEffect(() => {
     const code = initialOrder?.order_code;
     const total = initialOrder?.total_amount;
     if (!code || !total) return;
 
     let active = true;
-    const targetUpi = partner?.upi_id?.trim() || "mekisan.delivery@okaxis";
-    buildQrDataUrl(code, String(total), targetUpi, payeeName)
+    buildQrDataUrl(code, String(total), COMPANY_UPI_ID, payeeName)
       .then((url) => {
         if (active) setQrDataUrl(url);
       })
@@ -90,7 +88,7 @@ export function BuyerQrPaymentCard({
     return () => {
       active = false;
     };
-  }, [initialOrder?.order_code, initialOrder?.total_amount, partner?.upi_id, payeeName]);
+  }, [initialOrder?.order_code, initialOrder?.total_amount, payeeName]);
 
   const generateQrCode = async (code: string, amtStr: string, targetUpi: string) => {
     setGenerating(true);
@@ -255,15 +253,11 @@ export function BuyerQrPaymentCard({
 
           <div>
             <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-              {t.qrUpiLabel}
+              Company UPI QR
             </label>
-            <input
-              type="text"
-              required
-              value={upiId}
-              onChange={(e) => setUpiId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
-            />
+            <div className="w-full px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-[#0a160f] text-[11px] font-mono font-bold text-emerald-800 dark:text-emerald-300 truncate">
+              {COMPANY_UPI_ID}
+            </div>
           </div>
         </div>
 
@@ -305,7 +299,9 @@ export function BuyerQrPaymentCard({
                 {matchedOrder.farmer_name} ({matchedOrder.village || ""})
               </p>
             )}
-            <p className="text-[10px] font-mono text-slate-500">UPI: {upiId}</p>
+            <p className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 font-bold">
+              Company Account: {COMPANY_PAYEE_NAME} ({upiId})
+            </p>
           </div>
 
           {matchedOrder?.payment_collected ? (

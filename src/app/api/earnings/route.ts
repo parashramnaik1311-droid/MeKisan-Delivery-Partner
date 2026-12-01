@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
+import { decryptBankValue, maskBankAccountNumber } from "@/lib/crypto";
 import type {
   DeliveryPartner,
   EarningsBreakdownItem,
@@ -141,7 +142,14 @@ export async function GET(request: Request) {
     .limit(50);
 
   if (!wdErr && wdRows) {
-    withdrawals = wdRows as WithdrawalRecord[];
+    withdrawals = (wdRows as WithdrawalRecord[]).map((w) => ({
+      ...w,
+      bank_account_holder: decryptBankValue(w.bank_account_holder) || w.bank_account_holder,
+      bank_account_number: maskBankAccountNumber(w.bank_account_number) || w.bank_account_number,
+      bank_ifsc: decryptBankValue(w.bank_ifsc) || w.bank_ifsc,
+      bank_name: decryptBankValue(w.bank_name) || w.bank_name,
+      upi_id: null,
+    }));
   }
 
   const totalWithdrawn = withdrawals
@@ -153,11 +161,12 @@ export async function GET(request: Request) {
     Math.round((totalEarnings - totalWithdrawn) * 100) / 100
   );
 
-  const bankConfigured = Boolean(
-    partner.bank_account_holder?.trim() &&
-      partner.bank_account_number?.trim() &&
-      partner.bank_ifsc?.trim()
-  );
+  const holderPlain = decryptBankValue(partner.bank_account_holder);
+  const accPlain = decryptBankValue(partner.bank_account_number);
+  const ifscPlain = decryptBankValue(partner.bank_ifsc);
+  const bankNamePlain = decryptBankValue(partner.bank_name);
+
+  const bankConfigured = Boolean(holderPlain && accPlain && ifscPlain);
 
   const summary: EarningsSummary = {
     todayEarnings,
@@ -171,11 +180,11 @@ export async function GET(request: Request) {
     bankConfigured,
     bankSummary: bankConfigured
       ? {
-          bank_account_holder: partner.bank_account_holder ?? null,
-          bank_account_number: partner.bank_account_number ?? null,
-          bank_ifsc: partner.bank_ifsc ?? null,
-          bank_name: partner.bank_name ?? null,
-          upi_id: partner.upi_id ?? null,
+          bank_account_holder: holderPlain,
+          bank_account_number: maskBankAccountNumber(partner.bank_account_number),
+          bank_ifsc: ifscPlain,
+          bank_name: bankNamePlain || null,
+          upi_id: null,
         }
       : null,
     breakdown,

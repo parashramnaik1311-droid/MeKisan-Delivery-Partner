@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { haversineKm, haversineMeters } from "@/lib/geo";
+import { sanitizePartnerForClient } from "@/lib/crypto";
+import { COMPANY_UPI_ID } from "@/lib/company";
 import type {
   AgroShop,
   DeliveryOrder,
@@ -168,12 +170,20 @@ async function enrichOrders(
 
   const shopsMap = new Map<string, AgroShop>();
   if (shopIds.length > 0) {
-    const { data: shops } = await supabase
+    let { data: shops, error: shopErr } = await supabase
       .from("agro_shops")
       .select(
-        "id, owner_user_id, shop_name, owner_name, phone, whatsapp, address, village, taluka, district, lat, lng, verified, photos"
+        "id, owner_user_id, shop_name, owner_name, phone, whatsapp, address, village, taluka, district, lat, lng, verified"
       )
       .in("id", shopIds);
+
+    if (shopErr || !shops) {
+      const retry = await supabase
+        .from("agro_shops")
+        .select("id, shop_name, owner_name, phone, address, village, district, lat, lng, verified")
+        .in("id", shopIds);
+      shops = retry.data as typeof shops;
+    }
 
     for (const shop of (shops ?? []) as AgroShop[]) {
       shopsMap.set(shop.id, shop);
@@ -446,21 +456,24 @@ export async function GET(request: Request) {
     return jsonNoStore({ order: enriched[0] ?? null });
   }
 
-  // 1. ALL active orders assigned to this partner (separate flow per order!)
-  const { data: activeRows, error: activeErr } = await supabase
+  // 1. ALL active orders assigned to this partner (separate flow per order, shown in Radar & Orders tab)
+  const { data: activeRowsRaw, error: activeErr } = await supabase
     .from("orders")
     .select("*")
     .eq("delivery_mode", "delivery")
     .eq("delivery_partner_id", p.id)
-    .in("delivery_status", [...ACTIVE_DELIVERY_STATUSES])
     .not("status", "in", "(cancelled,rejected,delivered)")
     .or("order_code.is.null,order_code.not.like.ENQ-%")
     .order("created_at", { ascending: false })
-    .limit(10);
+    .limit(20);
 
   if (activeErr) {
     return jsonNoStore({ error: activeErr.message }, { status: 500 });
   }
+
+  const activeRows = (activeRowsRaw ?? []).filter(
+    (row) => row.delivery_status !== "delivered"
+  );
 
   // 2. Available nearby orders (accepted by shop, unclaimed, not ENQ-%)
   const { data: availRows, error: availErr } = await supabase
@@ -514,7 +527,7 @@ export async function GET(request: Request) {
       .limit(100);
 
     if (filter === "active") {
-      query = query.in("delivery_status", [...ACTIVE_DELIVERY_STATUSES]);
+      query = query.not("status", "in", "(cancelled,rejected,delivered)");
     } else if (filter === "completed") {
       query = query.or("delivery_status.eq.delivered,status.eq.delivered");
     }
@@ -523,9 +536,13 @@ export async function GET(request: Request) {
     if (histErr) {
       return jsonNoStore({ error: histErr.message }, { status: 500 });
     }
+    const filteredHistRows =
+      filter === "active"
+        ? (histRows ?? []).filter((r) => r.delivery_status !== "delivered")
+        : histRows ?? [];
     historyOrders = await enrichOrders(
       supabase,
-      (histRows ?? []) as RawOrderRow[],
+      filteredHistRows as RawOrderRow[],
       p.lat,
       p.lng,
       true
@@ -564,7 +581,7 @@ export async function GET(request: Request) {
   });
 
   return jsonNoStore({
-    partner: p,
+    partner: sanitizePartnerForClient(p),
     activeOrder: enrichedActive[0] ?? null,
     activeOrders: enrichedActive,
     availableOrders: dispatchedOrders,
@@ -980,7 +997,10 @@ export async function PATCH(request: Request) {
       status: "payment_collected",
       lat: partnerLat,
       lng: partnerLng,
-      note: `QR Payment received (${ref})`,
+      note:
+        method === "cash"
+          ? `Cash collected on behalf of company (${ref})`
+          : `Paid to Company QR (${COMPANY_UPI_ID}) • ${ref}`,
     });
 
     const enriched = await enrichOrders(

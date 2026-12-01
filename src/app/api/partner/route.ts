@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
+import { encryptBankValue, sanitizePartnerForClient } from "@/lib/crypto";
 import type { VehicleType } from "@/lib/types";
 
 const VALID_VEHICLES: VehicleType[] = ["bike", "scooter", "pickup", "tempo"];
@@ -75,7 +76,7 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({
-    partner: partner ?? null,
+    partner: sanitizePartnerForClient(partner),
     user: {
       id: user.id,
       email: user.email ?? null,
@@ -125,14 +126,15 @@ export async function POST(request: Request) {
 
   const bankAccountHolder =
     typeof body.bank_account_holder === "string" ? body.bank_account_holder.trim() : null;
-  const bankAccountNumber =
+  const rawBankAccNum =
     typeof body.bank_account_number === "string"
       ? body.bank_account_number.replace(/\s+/g, "")
       : null;
+  const bankAccountNumber =
+    rawBankAccNum && !rawBankAccNum.includes("•") ? rawBankAccNum.replace(/\D/g, "") : null;
   const bankIfsc =
     typeof body.bank_ifsc === "string" ? body.bank_ifsc.trim().toUpperCase() : null;
   const bankName = typeof body.bank_name === "string" ? body.bank_name.trim() : null;
-  const upiId = typeof body.upi_id === "string" ? body.upi_id.trim() : null;
   const acceptedTerms = Boolean(body.accepted_terms);
 
   if (!fullName || fullName.length < 2) {
@@ -192,11 +194,11 @@ export async function POST(request: Request) {
     aadhaar_back_url: aadhaarBackUrl,
     selfie_url: selfieUrl,
     kyc_status: "submitted",
-    bank_account_holder: bankAccountHolder || null,
-    bank_account_number: bankAccountNumber || null,
-    bank_ifsc: bankIfsc || null,
-    bank_name: bankName || null,
-    upi_id: upiId || null,
+    bank_account_holder: encryptBankValue(bankAccountHolder),
+    bank_account_number: encryptBankValue(bankAccountNumber),
+    bank_ifsc: encryptBankValue(bankIfsc),
+    bank_name: encryptBankValue(bankName),
+    upi_id: null,
     accepted_terms: true,
     accepted_terms_at: nowIso,
     verified: true,
@@ -236,7 +238,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ partner, schemaWarning }, { status: 201 });
+  return NextResponse.json({ partner: sanitizePartnerForClient(partner), schemaWarning }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
@@ -330,20 +332,28 @@ export async function PATCH(request: Request) {
   }
 
   if (typeof body.bank_account_holder === "string") {
-    updates.bank_account_holder = body.bank_account_holder.trim() || null;
+    updates.bank_account_holder = encryptBankValue(body.bank_account_holder);
   }
   if (typeof body.bank_account_number === "string") {
-    updates.bank_account_number = body.bank_account_number.replace(/\s+/g, "") || null;
+    const cleanAcc = body.bank_account_number.replace(/\s+/g, "");
+    if (cleanAcc && !cleanAcc.includes("•")) {
+      const digitsOnly = cleanAcc.replace(/\D/g, "");
+      if (digitsOnly.length < 6) {
+        return NextResponse.json(
+          { error: "Please enter a valid bank account number (min 6 digits)." },
+          { status: 400 }
+        );
+      }
+      updates.bank_account_number = encryptBankValue(digitsOnly);
+    }
   }
   if (typeof body.bank_ifsc === "string") {
-    updates.bank_ifsc = body.bank_ifsc.trim().toUpperCase() || null;
+    updates.bank_ifsc = encryptBankValue(body.bank_ifsc.trim().toUpperCase());
   }
   if (typeof body.bank_name === "string") {
-    updates.bank_name = body.bank_name.trim() || null;
+    updates.bank_name = encryptBankValue(body.bank_name);
   }
-  if (typeof body.upi_id === "string") {
-    updates.upi_id = body.upi_id.trim() || null;
-  }
+  updates.upi_id = null;
 
   const supabase = getSupabaseAdminClient();
   let { data: partner, error } = await supabase
@@ -395,5 +405,5 @@ export async function PATCH(request: Request) {
       .in("delivery_status", ["assigned", "picked_up", "out_for_delivery"]);
   }
 
-  return NextResponse.json({ partner, schemaWarning });
+  return NextResponse.json({ partner: sanitizePartnerForClient(partner), schemaWarning });
 }

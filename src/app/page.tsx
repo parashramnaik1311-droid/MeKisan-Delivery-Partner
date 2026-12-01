@@ -354,29 +354,7 @@ export default function RadarHomePage() {
         )}
       </section>
 
-      {/* Separate Active Delivery Workflows (One independent card per order) */}
-      {activeOrders.length > 0 && (
-        <div className="space-y-4">
-          {activeOrders.map((ord) => (
-            <ActiveDeliveryCard
-              key={ord.id}
-              order={ord}
-              onUpdated={(updated) => {
-                if (!updated) {
-                  setActiveOrders((prev) => prev.filter((x) => x.id !== ord.id));
-                  void fetchRadar(true);
-                } else {
-                  setActiveOrders((prev) =>
-                    prev.map((x) => (x.id === updated.id ? updated : x))
-                  );
-                }
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Available Nearby Orders Feed */}
+      {/* Radar Active & Available Orders Feed */}
       <section className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
@@ -387,8 +365,13 @@ export default function RadarHomePage() {
               <Radar className="w-4 h-4 text-emerald-700 dark:text-emerald-300 relative" />
             </div>
             <div>
-              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white leading-tight">
-                {t.availableOrders}
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white leading-tight flex items-center gap-1.5">
+                <span>{t.availableOrders}</span>
+                {activeOrders.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                    Active ({activeOrders.length})
+                  </span>
+                )}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {t.nearbySubtitle}
@@ -405,6 +388,28 @@ export default function RadarHomePage() {
             <span>{t.refreshing}</span>
           </button>
         </div>
+
+        {/* Active Accepted Orders visible inside Radar with full status update actions */}
+        {activeOrders.length > 0 && (
+          <div className="space-y-4">
+            {activeOrders.map((ord) => (
+              <ActiveDeliveryCard
+                key={ord.id}
+                order={ord}
+                onUpdated={(updated) => {
+                  if (!updated) {
+                    setActiveOrders((prev) => prev.filter((x) => x.id !== ord.id));
+                    void fetchRadar(true);
+                  } else {
+                    setActiveOrders((prev) =>
+                      prev.map((x) => (x.id === updated.id ? updated : x))
+                    );
+                  }
+                }}
+              />
+            ))}
+          </div>
+        )}
 
         {!partner?.is_online && (
           <div className="rounded-[24px] mk-gradient-subtle border border-emerald-300/70 dark:border-emerald-800 p-4 flex items-center justify-between gap-3">
@@ -423,11 +428,11 @@ export default function RadarHomePage() {
           </div>
         )}
 
-        {loading && availableOrders.length === 0 ? (
+        {loading && availableOrders.length === 0 && activeOrders.length === 0 ? (
           <div className="rounded-[24px] bg-white dark:bg-[#102016] p-8 flex items-center justify-center border border-emerald-100 dark:border-emerald-900/60">
             <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
           </div>
-        ) : availableOrders.length === 0 ? (
+        ) : availableOrders.length === 0 && activeOrders.length === 0 ? (
           <div className="rounded-[24px] bg-white dark:bg-[#102016] p-6 text-center border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-2">
             <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
               <Package className="w-6 h-6" />
@@ -439,9 +444,17 @@ export default function RadarHomePage() {
               {t.noOrdersSubtitle}
             </p>
           </div>
-        ) : (
+        ) : availableOrders.length === 0 ? null : (
           <div className="space-y-3">
-            {availableOrders.map((order) => (
+            {availableOrders.map((order) => {
+              const partnerEarn =
+                order.partner_earning ??
+                Math.max(
+                  0,
+                  (order.delivery_fee ?? 20) -
+                    Math.round((order.delivery_fee ?? 20) * 0.25)
+                );
+              return (
               <article
                 key={order.id}
                 className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-md space-y-3"
@@ -467,7 +480,7 @@ export default function RadarHomePage() {
 
                   <div className="text-right shrink-0">
                     <span className="inline-block px-2.5 py-1 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black">
-                      +₹{order.delivery_fee ?? 40}
+                      +₹{partnerEarn}
                     </span>
                   </div>
                 </div>
@@ -535,7 +548,8 @@ export default function RadarHomePage() {
                   </button>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

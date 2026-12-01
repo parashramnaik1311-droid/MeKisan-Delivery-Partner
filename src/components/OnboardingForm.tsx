@@ -58,12 +58,11 @@ export function OnboardingForm() {
   const [aadhaarBackUrl, setAadhaarBackUrl] = useState<string | null>(null);
   const [selfieUrl, setSelfieUrl] = useState<string | null>(null);
 
-  // Bank Details
+  // Bank Details (Encrypted in DB, No UPI ID)
   const [bankAccountHolder, setBankAccountHolder] = useState(initialName);
   const [bankAccountNumber, setBankAccountNumber] = useState("");
   const [bankIfsc, setBankIfsc] = useState("");
   const [bankName, setBankName] = useState("");
-  const [upiId, setUpiId] = useState("");
 
   // Terms acceptance
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -152,7 +151,6 @@ export function OnboardingForm() {
           bank_account_number: bankAccountNumber.replace(/\s+/g, ""),
           bank_ifsc: bankIfsc.trim().toUpperCase(),
           bank_name: bankName.trim(),
-          upi_id: upiId.trim(),
           accepted_terms: true,
         }),
       });
@@ -439,32 +437,17 @@ export function OnboardingForm() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                  {t.bankName}
-                </label>
-                <input
-                  type="text"
-                  placeholder="SBI / Bank of Maharashtra"
-                  value={bankName}
-                  onChange={(e) => setBankName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                  {t.upiIdOptional}
-                </label>
-                <input
-                  type="text"
-                  placeholder="name@okaxis"
-                  value={upiId}
-                  onChange={(e) => setUpiId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
-                />
-              </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                {t.bankName}
+              </label>
+              <input
+                type="text"
+                placeholder="SBI / Bank of Maharashtra"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+              />
             </div>
           </div>
 
