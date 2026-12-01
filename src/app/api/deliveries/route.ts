@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { haversineKm } from "@/lib/geo";
-import type { AgroShop, DeliveryOrder, DeliveryPartner, OrderItem } from "@/lib/types";
+import type {
+  AgroShop,
+  DeliveryOrder,
+  DeliveryPartner,
+  OrderItem,
+  OrderTrackingEvent,
+} from "@/lib/types";
 
 interface RawOrderRow {
   id: string;
@@ -24,6 +30,10 @@ interface RawOrderRow {
   delivered_at: string | null;
   partner_lat: number | null;
   partner_lng: number | null;
+  payment_collected?: boolean;
+  payment_method?: string | null;
+  payment_collected_at?: string | null;
+  payment_reference?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -48,11 +58,37 @@ function getTodayStartIstIso(): string {
   return new Date(istDate.getTime() - istOffsetMs).toISOString();
 }
 
+async function logTrackingEvent(
+  supabase: ReturnType<typeof getSupabaseAdminClient>,
+  params: {
+    orderId: string;
+    partnerId: string;
+    status: string;
+    lat: number | null;
+    lng: number | null;
+    note: string;
+  }
+) {
+  try {
+    await supabase.from("order_tracking_events").insert({
+      order_id: params.orderId,
+      partner_id: params.partnerId,
+      status: params.status,
+      lat: params.lat,
+      lng: params.lng,
+      note: params.note,
+    });
+  } catch {
+    // Non-fatal if migration 006 is not applied yet
+  }
+}
+
 async function enrichOrders(
   supabase: ReturnType<typeof getSupabaseAdminClient>,
   rows: RawOrderRow[],
   partnerLat: number | null,
-  partnerLng: number | null
+  partnerLng: number | null,
+  includeTracking = false
 ): Promise<DeliveryOrder[]> {
   const cleanRows = rows.filter(isRealOrder);
   const shopIds = Array.from(
@@ -73,16 +109,41 @@ async function enrichOrders(
     }
   }
 
+  const trackingMap = new Map<string, OrderTrackingEvent[]>();
+  if (includeTracking && cleanRows.length > 0) {
+    const orderIds = cleanRows.map((r) => r.id);
+    const { data: events, error: trErr } = await supabase
+      .from("order_tracking_events")
+      .select("*")
+      .in("order_id", orderIds)
+      .order("created_at", { ascending: true });
+
+    if (!trErr && events) {
+      for (const ev of events as OrderTrackingEvent[]) {
+        const list = trackingMap.get(ev.order_id) ?? [];
+        list.push(ev);
+        trackingMap.set(ev.order_id, list);
+      }
+    }
+  }
+
   return cleanRows.map((row) => {
     const shop = row.shop_id ? shopsMap.get(row.shop_id) ?? null : null;
     const distanceKm = haversineKm(partnerLat, partnerLng, shop?.lat, shop?.lng);
     return {
       ...row,
       items: Array.isArray(row.items) ? row.items : [],
-      delivery_fee: typeof row.delivery_fee === "number" ? row.delivery_fee : Number(row.delivery_fee ?? 40),
-      total_amount: typeof row.total_amount === "number" ? row.total_amount : Number(row.total_amount ?? 0),
+      delivery_fee:
+        typeof row.delivery_fee === "number"
+          ? row.delivery_fee
+          : Number(row.delivery_fee ?? 40),
+      total_amount:
+        typeof row.total_amount === "number"
+          ? row.total_amount
+          : Number(row.total_amount ?? 0),
       shop,
       distance_km: distanceKm,
+      tracking_events: trackingMap.get(row.id) ?? [],
     };
   });
 }
@@ -118,6 +179,30 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const scope = searchParams.get("scope") || "radar";
   const filter = searchParams.get("filter") || "all";
+  const orderCodeLookup = searchParams.get("orderCode")?.trim();
+
+  // Order lookup by order_code for Buyer QR payment collection
+  if (orderCodeLookup) {
+    if (orderCodeLookup.toUpperCase().startsWith("ENQ-")) {
+      return NextResponse.json({ order: null });
+    }
+    const { data: matchedRows } = await supabase
+      .from("orders")
+      .select("*")
+      .ilike("order_code", orderCodeLookup)
+      .eq("delivery_mode", "delivery")
+      .or("order_code.is.null,order_code.not.like.ENQ-%")
+      .limit(1);
+
+    const enriched = await enrichOrders(
+      supabase,
+      (matchedRows ?? []) as RawOrderRow[],
+      p.lat,
+      p.lng,
+      false
+    );
+    return NextResponse.json({ order: enriched[0] ?? null });
+  }
 
   // 1. Active order assigned to this partner
   const { data: activeRows, error: activeErr } = await supabase
@@ -200,7 +285,8 @@ export async function GET(request: Request) {
       supabase,
       (histRows ?? []) as RawOrderRow[],
       p.lat,
-      p.lng
+      p.lng,
+      true
     );
   }
 
@@ -208,13 +294,15 @@ export async function GET(request: Request) {
     supabase,
     (activeRows ?? []) as RawOrderRow[],
     p.lat,
-    p.lng
+    p.lng,
+    true
   );
   const enrichedAvailable = await enrichOrders(
     supabase,
     (availRows ?? []) as RawOrderRow[],
     p.lat,
-    p.lng
+    p.lng,
+    false
   );
 
   // Sort available orders by distance ascending (nulls last), then newest first
@@ -246,10 +334,12 @@ export async function PATCH(request: Request) {
 
   let body: {
     orderId?: string;
-    action?: "accept" | "pickup" | "out_for_delivery" | "deliver";
+    action?: "accept" | "pickup" | "out_for_delivery" | "deliver" | "collect_payment";
     otp?: string;
     lat?: number;
     lng?: number;
+    paymentMethod?: "upi_qr" | "cash";
+    paymentReference?: string;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -285,7 +375,6 @@ export async function PATCH(request: Request) {
   const partnerLng = typeof lng === "number" && Number.isFinite(lng) ? lng : p.lng;
 
   if (action === "accept") {
-    // Prevent accepting a second simultaneous active order
     const { data: existingActive } = await supabase
       .from("orders")
       .select("id")
@@ -303,7 +392,6 @@ export async function PATCH(request: Request) {
       );
     }
 
-    // Atomic conditional claim: only succeeds if delivery_partner_id IS NULL
     const { data: claimed, error: claimErr } = await supabase
       .from("orders")
       .update({
@@ -335,7 +423,22 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const enriched = await enrichOrders(supabase, [claimed as RawOrderRow], p.lat, p.lng);
+    await logTrackingEvent(supabase, {
+      orderId,
+      partnerId: p.id,
+      status: "assigned",
+      lat: partnerLat,
+      lng: partnerLng,
+      note: `Accepted by ${p.full_name}`,
+    });
+
+    const enriched = await enrichOrders(
+      supabase,
+      [claimed as RawOrderRow],
+      p.lat,
+      p.lng,
+      true
+    );
     return NextResponse.json({ order: enriched[0] });
   }
 
@@ -365,7 +468,22 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const enriched = await enrichOrders(supabase, [updated as RawOrderRow], p.lat, p.lng);
+    await logTrackingEvent(supabase, {
+      orderId,
+      partnerId: p.id,
+      status: "picked_up",
+      lat: partnerLat,
+      lng: partnerLng,
+      note: "Picked up from Agro Shop",
+    });
+
+    const enriched = await enrichOrders(
+      supabase,
+      [updated as RawOrderRow],
+      p.lat,
+      p.lng,
+      true
+    );
     return NextResponse.json({ order: enriched[0] });
   }
 
@@ -394,7 +512,68 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const enriched = await enrichOrders(supabase, [updated as RawOrderRow], p.lat, p.lng);
+    await logTrackingEvent(supabase, {
+      orderId,
+      partnerId: p.id,
+      status: "out_for_delivery",
+      lat: partnerLat,
+      lng: partnerLng,
+      note: "Out for delivery to farmer",
+    });
+
+    const enriched = await enrichOrders(
+      supabase,
+      [updated as RawOrderRow],
+      p.lat,
+      p.lng,
+      true
+    );
+    return NextResponse.json({ order: enriched[0] });
+  }
+
+  if (action === "collect_payment") {
+    const method = body.paymentMethod === "cash" ? "cash" : "upi_qr";
+    const ref =
+      body.paymentReference?.trim() ||
+      `MKPAY-${Date.now().toString(36).toUpperCase()}`;
+
+    const { data: updated, error: payErr } = await supabase
+      .from("orders")
+      .update({
+        payment_collected: true,
+        payment_method: method,
+        payment_collected_at: nowIso,
+        payment_reference: ref,
+        updated_at: nowIso,
+      })
+      .eq("id", orderId)
+      .eq("delivery_partner_id", p.id)
+      .select("*")
+      .maybeSingle();
+
+    if (payErr) {
+      return NextResponse.json({ error: payErr.message }, { status: 500 });
+    }
+    if (!updated) {
+      return NextResponse.json({ error: "Assigned order not found" }, { status: 404 });
+    }
+
+    await logTrackingEvent(supabase, {
+      orderId,
+      partnerId: p.id,
+      status: "payment_collected",
+      lat: partnerLat,
+      lng: partnerLng,
+      note: `Buyer payment collected via ${method.toUpperCase()} (${ref})`,
+    });
+
+    const enriched = await enrichOrders(
+      supabase,
+      [updated as RawOrderRow],
+      p.lat,
+      p.lng,
+      true
+    );
     return NextResponse.json({ order: enriched[0] });
   }
 
@@ -410,7 +589,9 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Assigned order not found" }, { status: 404 });
     }
 
-    const requiredOtp = existing.delivery_otp ? String(existing.delivery_otp).trim() : "";
+    const requiredOtp = existing.delivery_otp
+      ? String(existing.delivery_otp).trim()
+      : "";
     if (requiredOtp && (otp || "").trim() !== requiredOtp) {
       return NextResponse.json(
         { error: "Invalid delivery OTP", code: "INVALID_OTP" },
@@ -437,11 +618,21 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: delErr.message }, { status: 500 });
     }
 
+    await logTrackingEvent(supabase, {
+      orderId,
+      partnerId: p.id,
+      status: "delivered",
+      lat: partnerLat,
+      lng: partnerLng,
+      note: "Delivered to farmer",
+    });
+
     const enriched = await enrichOrders(
       supabase,
       delivered ? [delivered as RawOrderRow] : [],
       p.lat,
-      p.lng
+      p.lng,
+      true
     );
     return NextResponse.json({ order: enriched[0] ?? null });
   }

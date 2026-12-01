@@ -74,11 +74,39 @@ export async function POST(request: Request) {
   const lat = typeof body.lat === "number" && Number.isFinite(body.lat) ? body.lat : null;
   const lng = typeof body.lng === "number" && Number.isFinite(body.lng) ? body.lng : null;
 
+  const aadhaarFrontUrl =
+    typeof body.aadhaar_front_url === "string" && body.aadhaar_front_url.trim()
+      ? body.aadhaar_front_url.trim()
+      : null;
+  const aadhaarBackUrl =
+    typeof body.aadhaar_back_url === "string" && body.aadhaar_back_url.trim()
+      ? body.aadhaar_back_url.trim()
+      : null;
+  const selfieUrl =
+    typeof body.selfie_url === "string" && body.selfie_url.trim()
+      ? body.selfie_url.trim()
+      : null;
+
+  const bankAccountHolder =
+    typeof body.bank_account_holder === "string" ? body.bank_account_holder.trim() : null;
+  const bankAccountNumber =
+    typeof body.bank_account_number === "string"
+      ? body.bank_account_number.replace(/\s+/g, "")
+      : null;
+  const bankIfsc =
+    typeof body.bank_ifsc === "string" ? body.bank_ifsc.trim().toUpperCase() : null;
+  const bankName = typeof body.bank_name === "string" ? body.bank_name.trim() : null;
+  const upiId = typeof body.upi_id === "string" ? body.upi_id.trim() : null;
+  const acceptedTerms = Boolean(body.accepted_terms);
+
   if (!fullName || fullName.length < 2) {
     return NextResponse.json({ error: "Full name is required" }, { status: 400 });
   }
   if (!/^\d{10}$/.test(phone)) {
-    return NextResponse.json({ error: "Valid 10-digit mobile number is required" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Valid 10-digit mobile number is required" },
+      { status: 400 }
+    );
   }
   if (!VALID_VEHICLES.includes(vehicleType)) {
     return NextResponse.json({ error: "Invalid vehicle type" }, { status: 400 });
@@ -87,34 +115,61 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Vehicle number is required" }, { status: 400 });
   }
   if (!village || !district) {
-    return NextResponse.json({ error: "Village and district are required" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Village and district are required" },
+      { status: 400 }
+    );
+  }
+  if (!aadhaarFrontUrl || !aadhaarBackUrl || !selfieUrl) {
+    return NextResponse.json(
+      { error: "Aadhaar front, Aadhaar back, and selfie photo are required" },
+      { status: 400 }
+    );
+  }
+  if (!acceptedTerms) {
+    return NextResponse.json(
+      { error: "Please accept Terms & Conditions, Privacy Policy, and Partner Rules" },
+      { status: 400 }
+    );
   }
 
   const profilePhoto =
-    typeof body.profile_photo === "string" && body.profile_photo.trim()
+    selfieUrl ||
+    (typeof body.profile_photo === "string" && body.profile_photo.trim()
       ? body.profile_photo.trim()
-      : ((user.user_metadata?.avatar_url as string | undefined) ?? null);
+      : ((user.user_metadata?.avatar_url as string | undefined) ?? null));
+
+  const nowIso = new Date().toISOString();
+  const payload = {
+    user_id: user.id,
+    full_name: fullName,
+    phone,
+    vehicle_type: vehicleType,
+    vehicle_number: vehicleNumber,
+    village,
+    district,
+    lat,
+    lng,
+    profile_photo: profilePhoto,
+    aadhaar_front_url: aadhaarFrontUrl,
+    aadhaar_back_url: aadhaarBackUrl,
+    selfie_url: selfieUrl,
+    kyc_status: "submitted",
+    bank_account_holder: bankAccountHolder || null,
+    bank_account_number: bankAccountNumber || null,
+    bank_ifsc: bankIfsc || null,
+    bank_name: bankName || null,
+    upi_id: upiId || null,
+    accepted_terms: true,
+    accepted_terms_at: nowIso,
+    verified: true,
+    updated_at: nowIso,
+  };
 
   const supabase = getSupabaseAdminClient();
   const { data: partner, error } = await supabase
     .from("delivery_partners")
-    .upsert(
-      {
-        user_id: user.id,
-        full_name: fullName,
-        phone,
-        vehicle_type: vehicleType,
-        vehicle_number: vehicleNumber,
-        village,
-        district,
-        lat,
-        lng,
-        profile_photo: profilePhoto,
-        verified: true,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" }
-    )
+    .upsert(payload, { onConflict: "user_id" })
     .select("*")
     .single();
 
@@ -162,7 +217,10 @@ export async function PATCH(request: Request) {
   if (typeof body.phone === "string") {
     const digits = body.phone.replace(/\D/g, "");
     if (!/^\d{10}$/.test(digits)) {
-      return NextResponse.json({ error: "Valid 10-digit mobile number is required" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Valid 10-digit mobile number is required" },
+        { status: 400 }
+      );
     }
     updates.phone = digits;
   }
@@ -201,6 +259,38 @@ export async function PATCH(request: Request) {
 
   if (typeof body.is_online === "boolean") {
     updates.is_online = body.is_online;
+  }
+
+  if (typeof body.aadhaar_front_url === "string" && body.aadhaar_front_url.trim()) {
+    updates.aadhaar_front_url = body.aadhaar_front_url.trim();
+    updates.kyc_status = "submitted";
+  }
+
+  if (typeof body.aadhaar_back_url === "string" && body.aadhaar_back_url.trim()) {
+    updates.aadhaar_back_url = body.aadhaar_back_url.trim();
+    updates.kyc_status = "submitted";
+  }
+
+  if (typeof body.selfie_url === "string" && body.selfie_url.trim()) {
+    updates.selfie_url = body.selfie_url.trim();
+    updates.profile_photo = body.selfie_url.trim();
+    updates.kyc_status = "submitted";
+  }
+
+  if (typeof body.bank_account_holder === "string") {
+    updates.bank_account_holder = body.bank_account_holder.trim() || null;
+  }
+  if (typeof body.bank_account_number === "string") {
+    updates.bank_account_number = body.bank_account_number.replace(/\s+/g, "") || null;
+  }
+  if (typeof body.bank_ifsc === "string") {
+    updates.bank_ifsc = body.bank_ifsc.trim().toUpperCase() || null;
+  }
+  if (typeof body.bank_name === "string") {
+    updates.bank_name = body.bank_name.trim() || null;
+  }
+  if (typeof body.upi_id === "string") {
+    updates.upi_id = body.upi_id.trim() || null;
   }
 
   const supabase = getSupabaseAdminClient();

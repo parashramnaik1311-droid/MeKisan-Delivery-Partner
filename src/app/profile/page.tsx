@@ -1,19 +1,24 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   Bell,
   BellOff,
   BellRing,
   CheckCircle2,
   Download,
+  FileText,
+  Landmark,
   Loader2,
   LogOut,
   Moon,
   Save,
+  ShieldCheck,
   Sun,
 } from "lucide-react";
 import { MobileShell } from "@/components/MobileShell";
+import { KycDocUpload } from "@/components/KycDocUpload";
 import { useApp } from "@/components/AppProvider";
 import { SERVICE_DISTRICTS } from "@/lib/geo";
 import type { VehicleType } from "@/lib/types";
@@ -47,6 +52,29 @@ export default function ProfilePage() {
   const [vehicleNumber, setVehicleNumber] = useState(partner?.vehicle_number || "");
   const [village, setVillage] = useState(partner?.village || "");
   const [district, setDistrict] = useState(partner?.district || "Pune");
+
+  // KYC
+  const [aadhaarFrontUrl, setAadhaarFrontUrl] = useState<string | null>(
+    partner?.aadhaar_front_url ?? null
+  );
+  const [aadhaarBackUrl, setAadhaarBackUrl] = useState<string | null>(
+    partner?.aadhaar_back_url ?? null
+  );
+  const [selfieUrl, setSelfieUrl] = useState<string | null>(
+    partner?.selfie_url ?? null
+  );
+
+  // Bank Details
+  const [bankAccountHolder, setBankAccountHolder] = useState(
+    partner?.bank_account_holder || partner?.full_name || ""
+  );
+  const [bankAccountNumber, setBankAccountNumber] = useState(
+    partner?.bank_account_number || ""
+  );
+  const [bankIfsc, setBankIfsc] = useState(partner?.bank_ifsc || "");
+  const [bankName, setBankName] = useState(partner?.bank_name || "");
+  const [upiId, setUpiId] = useState(partner?.upi_id || "");
+
   const [saving, setSaving] = useState(false);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -62,6 +90,14 @@ export default function ProfilePage() {
           vehicle_number: vehicleNumber.trim().toUpperCase(),
           village: village.trim(),
           district,
+          aadhaar_front_url: aadhaarFrontUrl,
+          aadhaar_back_url: aadhaarBackUrl,
+          selfie_url: selfieUrl,
+          bank_account_holder: bankAccountHolder.trim(),
+          bank_account_number: bankAccountNumber.replace(/\s+/g, ""),
+          bank_ifsc: bankIfsc.trim().toUpperCase(),
+          bank_name: bankName.trim(),
+          upi_id: upiId.trim(),
         }),
       });
       const data = await res.json();
@@ -89,10 +125,10 @@ export default function ProfilePage() {
       {/* Partner Header Card */}
       <section className="rounded-[24px] mk-gradient p-5 text-white shadow-lg flex items-center gap-3.5">
         <div className="w-14 h-14 rounded-2xl bg-white p-1 border border-white/20 flex items-center justify-center shrink-0 overflow-hidden shadow-md">
-          {partner?.profile_photo ? (
+          {partner?.selfie_url || partner?.profile_photo ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={partner.profile_photo}
+              src={partner.selfie_url || partner.profile_photo || ""}
               alt={partner.full_name}
               className="w-full h-full object-cover rounded-xl"
             />
@@ -121,10 +157,10 @@ export default function ProfilePage() {
         </div>
       </section>
 
-      {/* Edit Details Form */}
+      {/* Edit Details + KYC + Bank Form */}
       <form
         onSubmit={handleSaveProfile}
-        className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-3"
+        className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-4"
       >
         <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
           {t.editDetails}
@@ -227,6 +263,121 @@ export default function ProfilePage() {
           </div>
         </div>
 
+        {/* KYC Section */}
+        <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4" />
+              <span>{t.kycSectionTitle}</span>
+            </h3>
+            {partner?.kyc_status && (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[10px] font-extrabold uppercase">
+                {partner.kyc_status}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <KycDocUpload
+              kind="aadhaar_front"
+              label={t.aadhaarFront}
+              value={aadhaarFrontUrl}
+              onChange={setAadhaarFrontUrl}
+            />
+            <KycDocUpload
+              kind="aadhaar_back"
+              label={t.aadhaarBack}
+              value={aadhaarBackUrl}
+              onChange={setAadhaarBackUrl}
+            />
+          </div>
+
+          <KycDocUpload
+            kind="selfie"
+            label={t.selfiePhoto}
+            value={selfieUrl}
+            onChange={setSelfieUrl}
+            preferSelfieCamera
+          />
+        </div>
+
+        {/* Bank Account Details */}
+        <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
+          <h3 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+            <Landmark className="w-4 h-4" />
+            <span>{t.bankSectionTitle}</span>
+          </h3>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+              {t.accountHolder}
+            </label>
+            <input
+              type="text"
+              value={bankAccountHolder}
+              onChange={(e) => setBankAccountHolder(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                {t.accountNumber}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={bankAccountNumber}
+                onChange={(e) =>
+                  setBankAccountNumber(e.target.value.replace(/\D/g, ""))
+                }
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                {t.ifscCode}
+              </label>
+              <input
+                type="text"
+                maxLength={11}
+                value={bankIfsc}
+                onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono uppercase"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                {t.bankName}
+              </label>
+              <input
+                type="text"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                {t.upiIdOptional}
+              </label>
+              <input
+                type="text"
+                placeholder="name@okaxis"
+                value={upiId}
+                onChange={(e) => setUpiId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
+              />
+            </div>
+          </div>
+        </div>
+
         <button
           type="submit"
           disabled={saving}
@@ -305,8 +456,21 @@ export default function ProfilePage() {
         </div>
       </section>
 
-      {/* PWA Install + Theme + Sign Out */}
+      {/* Legal + PWA + Theme + Sign Out */}
       <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-3">
+        <Link
+          href="/legal"
+          className="flex items-center justify-between py-2 px-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 text-xs font-extrabold text-emerald-900 dark:text-emerald-100"
+        >
+          <span className="flex items-center gap-2">
+            <FileText className="w-4 h-4 text-emerald-700 dark:text-[#FDD835]" />
+            <span>
+              {t.termsTitle}, {t.privacyTitle} & {t.rulesTitle}
+            </span>
+          </span>
+          <span>→</span>
+        </Link>
+
         {(canInstallPwa || isStandalone) && (
           <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-emerald-900/50">
             <div>

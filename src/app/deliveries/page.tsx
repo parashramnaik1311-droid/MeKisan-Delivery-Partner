@@ -3,10 +3,13 @@
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Clock,
   Loader2,
   MapPin,
+  Radio,
   Store,
   UserCheck,
 } from "lucide-react";
@@ -35,6 +38,7 @@ export default function DeliveriesHistoryPage() {
   const [filter, setFilter] = useState<FilterTab>("all");
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!partner) return;
@@ -112,13 +116,15 @@ export default function DeliveriesHistoryPage() {
           {orders.map((order) => {
             const isDone =
               order.delivery_status === "delivered" || order.status === "delivered";
+            const isExpanded = expandedId === order.id;
+
             return (
               <article
                 key={order.id}
                 className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100 font-mono text-[11px] font-extrabold">
                       {order.order_code || order.id.slice(0, 8)}
                     </span>
@@ -132,8 +138,13 @@ export default function DeliveriesHistoryPage() {
                       {isDone && <CheckCircle2 className="w-3 h-3" />}
                       {getStatusLabel(order)}
                     </span>
+                    {order.payment_collected && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold border border-emerald-200 dark:border-emerald-800">
+                        {t.paymentReceivedBadge}
+                      </span>
+                    )}
                   </div>
-                  <span className="px-2.5 py-0.5 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black">
+                  <span className="px-2.5 py-0.5 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black shrink-0">
                     ₹{order.delivery_fee ?? 40}
                   </span>
                 </div>
@@ -162,10 +173,57 @@ export default function DeliveriesHistoryPage() {
                     <Clock className="w-3 h-3" />
                     {formatTimestamp(order.delivered_at || order.updated_at)}
                   </span>
-                  <span className="font-bold text-slate-700 dark:text-slate-200">
-                    {t.orderTotal}: ₹{order.total_amount ?? 0}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                      {t.orderTotal}: ₹{order.total_amount ?? 0}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedId(isExpanded ? null : order.id)
+                      }
+                      className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 font-bold flex items-center gap-1"
+                    >
+                      <Radio className="w-3 h-3" />
+                      <span>{t.liveTimeline}</span>
+                      {isExpanded ? (
+                        <ChevronUp className="w-3 h-3" />
+                      ) : (
+                        <ChevronDown className="w-3 h-3" />
+                      )}
+                    </button>
+                  </div>
                 </div>
+
+                {isExpanded && (
+                  <div className="rounded-2xl bg-slate-50 dark:bg-[#0a160f] p-3 border border-slate-100 dark:border-emerald-900/50 space-y-1.5">
+                    {order.tracking_events && order.tracking_events.length > 0 ? (
+                      order.tracking_events.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="flex items-center justify-between gap-2 text-[11px] text-slate-700 dark:text-slate-200"
+                        >
+                          <span className="truncate">
+                            • {ev.note || ev.status}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                            {formatTimestamp(ev.created_at)}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                        <p>• Created: {formatTimestamp(order.created_at)}</p>
+                        {order.picked_up_at && (
+                          <p>• Picked Up: {formatTimestamp(order.picked_up_at)}</p>
+                        )}
+                        {order.delivered_at && (
+                          <p>• Delivered: {formatTimestamp(order.delivered_at)}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}

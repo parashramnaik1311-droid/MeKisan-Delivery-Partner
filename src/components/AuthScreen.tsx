@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { CheckCircle2, Globe, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useApp } from "./AppProvider";
@@ -169,6 +170,20 @@ export function AuthScreen() {
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
             Secured with MeKisan Supabase OAuth
           </p>
+
+          <div className="flex items-center justify-center gap-3 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+            <Link href="/legal" className="underline">
+              {t.termsTitle}
+            </Link>
+            <span>•</span>
+            <Link href="/legal" className="underline">
+              {t.privacyTitle}
+            </Link>
+            <span>•</span>
+            <Link href="/legal" className="underline">
+              {t.rulesTitle}
+            </Link>
+          </div>
         </div>
       </div>
     </div>

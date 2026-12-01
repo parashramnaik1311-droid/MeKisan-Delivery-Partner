@@ -3,17 +3,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  BellRing,
   IndianRupee,
   Loader2,
   MapPin,
   Package,
   Power,
+  QrCode,
   Radar,
   RefreshCw,
   Store,
+  X,
 } from "lucide-react";
 import { MobileShell } from "@/components/MobileShell";
 import { ActiveDeliveryCard } from "@/components/ActiveDeliveryCard";
+import { BuyerQrPaymentCard } from "@/components/BuyerQrPaymentCard";
 import { useApp } from "@/components/AppProvider";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { DeliveryOrder } from "@/lib/types";
@@ -32,9 +36,12 @@ export default function RadarHomePage() {
 
   const [activeOrder, setActiveOrder] = useState<DeliveryOrder | null>(null);
   const [availableOrders, setAvailableOrders] = useState<DeliveryOrder[]>([]);
+  const [incomingAlertOrder, setIncomingAlertOrder] =
+    useState<DeliveryOrder | null>(null);
   const [todayStats, setTodayStats] = useState({ deliveries: 0, earnings: 0 });
   const [loading, setLoading] = useState(true);
   const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [showQuickQr, setShowQuickQr] = useState(false);
   const initialLoadDoneRef = useRef(false);
 
   const fetchRadar = useCallback(
@@ -61,6 +68,7 @@ export default function RadarHomePage() {
           for (const ord of nextAvail) {
             if (!seenOrderIdsRef.current.has(ord.id)) {
               seenOrderIdsRef.current.add(ord.id);
+              setIncomingAlertOrder(ord);
               notifyNewOrder(ord);
             }
           }
@@ -86,13 +94,13 @@ export default function RadarHomePage() {
     return () => cancelAnimationFrame(id);
   }, [partner, fetchRadar]);
 
-  // Supabase Realtime + 8-second polling when Online
+  // Supabase Realtime + 6-second polling for instant order alerts
   useEffect(() => {
     if (!partner) return;
 
     const pollInterval = setInterval(() => {
-      fetchRadar(true);
-    }, 8000);
+      void fetchRadar(true);
+    }, 6000);
 
     const supabase = getSupabaseBrowserClient();
     const channel = supabase
@@ -109,13 +117,11 @@ export default function RadarHomePage() {
           const record = (payload.new || {}) as {
             id?: string;
             order_code?: string | null;
-            status?: string;
-            delivery_partner_id?: string | null;
           };
           if (record.order_code?.toUpperCase().startsWith("ENQ-")) {
             return;
           }
-          fetchRadar(true);
+          void fetchRadar(true);
         }
       )
       .subscribe();
@@ -147,11 +153,12 @@ export default function RadarHomePage() {
             ? t.activeOrderExists
             : data.error || "Failed to accept order";
         showToast({ title: t.appName, body: msg, type: "error" });
-        fetchRadar(true);
+        void fetchRadar(true);
         return;
       }
 
       setActiveOrder(data.order ?? null);
+      setIncomingAlertOrder(null);
       setAvailableOrders((prev) => prev.filter((o) => o.id !== orderId));
     } finally {
       setClaimingId(null);
@@ -160,6 +167,52 @@ export default function RadarHomePage() {
 
   return (
     <MobileShell>
+      {/* Prominent Incoming New Order Alert Banner */}
+      {incomingAlertOrder && !activeOrder && (
+        <section className="rounded-[24px] bg-emerald-950 text-white p-4 border-2 border-[#FDD835] shadow-2xl space-y-3 animate-pulse">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-2xl bg-[#FDD835] text-emerald-950 flex items-center justify-center shrink-0">
+                <BellRing className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-xs font-black text-[#FDD835]">
+                  {t.newOrderToast}
+                </p>
+                <p className="text-xs font-bold text-white">
+                  {incomingAlertOrder.order_code || incomingAlertOrder.id.slice(0, 8)} •{" "}
+                  {incomingAlertOrder.shop?.shop_name || "Agro Shop"} →{" "}
+                  {incomingAlertOrder.village || "Village"}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIncomingAlertOrder(null)}
+              className="p-1 text-white/70 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="px-3 py-1 rounded-xl bg-white/15 text-xs font-black text-[#FDD835]">
+              +₹{incomingAlertOrder.delivery_fee ?? 40}
+            </span>
+            <button
+              type="button"
+              disabled={claimingId !== null}
+              onClick={() => handleAcceptOrder(incomingAlertOrder.id)}
+              className="flex-1 py-2.5 px-4 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black"
+            >
+              {claimingId === incomingAlertOrder.id
+                ? t.accepting
+                : t.acceptDelivery}
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* Today's Stats Strip */}
       <section className="grid grid-cols-3 gap-2.5">
         <div className="rounded-[20px] bg-white dark:bg-[#102016] p-3 border border-emerald-100 dark:border-emerald-900/60 shadow-sm">
@@ -198,6 +251,44 @@ export default function RadarHomePage() {
         </div>
       </section>
 
+      {/* Quick Buyer Payment QR Generator Trigger */}
+      <section className="space-y-2.5">
+        <button
+          type="button"
+          onClick={() => setShowQuickQr((prev) => !prev)}
+          className="w-full rounded-[20px] bg-white dark:bg-[#102016] px-4 py-3 border border-emerald-200 dark:border-emerald-800 shadow-sm flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#FDD835] text-emerald-950 flex items-center justify-center shrink-0">
+              <QrCode className="w-5 h-5" />
+            </div>
+            <div className="text-left">
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                {t.collectPayment}
+              </p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                {t.enterOrderNumber}
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full mk-gradient text-white text-[10px] font-bold">
+            QR
+          </span>
+        </button>
+
+        {showQuickQr && (
+          <BuyerQrPaymentCard
+            initialOrder={activeOrder}
+            onPaymentCollected={(updated) => {
+              if (activeOrder && updated.id === activeOrder.id) {
+                setActiveOrder(updated);
+              }
+            }}
+            onClose={() => setShowQuickQr(false)}
+          />
+        )}
+      </section>
+
       {/* Active Delivery Workflow */}
       {activeOrder && (
         <ActiveDeliveryCard
@@ -205,7 +296,7 @@ export default function RadarHomePage() {
           onUpdated={(updated) => {
             setActiveOrder(updated);
             if (!updated) {
-              fetchRadar(true);
+              void fetchRadar(true);
             }
           }}
         />

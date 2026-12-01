@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   KeyRound,
@@ -10,13 +10,14 @@ import {
   Navigation,
   PackageCheck,
   Phone,
-  Store,
+  QrCode,
+  Radio,
   Truck,
-  UserCheck,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
+import { BuyerQrPaymentCard } from "./BuyerQrPaymentCard";
 import { buildGoogleMapsDirectionsUrl, buildWhatsAppUrl } from "@/lib/geo";
-import type { DeliveryOrder, OrderItem } from "@/lib/types";
+import type { DeliveryOrder, OrderItem, OrderTrackingEvent } from "@/lib/types";
 
 function formatItemLabel(item: OrderItem): string {
   const name = item.name || item.product_name || item.title || "Item";
@@ -36,6 +37,64 @@ export function ActiveDeliveryCard({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [otpInput, setOtpInput] = useState("");
   const [otpError, setOtpError] = useState<string | null>(null);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [liveCoords, setLiveCoords] = useState<{
+    lat: number;
+    lng: number;
+    updatedAt: string;
+  } | null>(
+    typeof order.partner_lat === "number" && typeof order.partner_lng === "number"
+      ? {
+          lat: order.partner_lat,
+          lng: order.partner_lng,
+          updatedAt: order.updated_at,
+        }
+      : null
+  );
+  const [trackingEvents, setTrackingEvents] = useState<OrderTrackingEvent[]>(
+    order.tracking_events ?? []
+  );
+
+  // Live GPS tracking ping every 15 seconds while active order is running
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
+
+    const pushTrackingPing = () => {
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          try {
+            const res = await authFetch("/api/tracking", {
+              method: "POST",
+              body: JSON.stringify({
+                orderId: order.id,
+                lat,
+                lng,
+                note: `Live GPS (${order.delivery_status || "active"})`,
+              }),
+            });
+            if (res.ok) {
+              const data = await res.json();
+              setLiveCoords({
+                lat,
+                lng,
+                updatedAt: data.updatedAt || new Date().toISOString(),
+              });
+            }
+          } catch {
+            // Silent retry next cycle
+          }
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
+      );
+    };
+
+    pushTrackingPing();
+    const timer = setInterval(pushTrackingPing, 15000);
+    return () => clearInterval(timer);
+  }, [authFetch, order.id, order.delivery_status]);
 
   const isPickedUp =
     order.delivery_status === "picked_up" ||
@@ -56,6 +115,8 @@ export function ActiveDeliveryCard({
           orderId: order.id,
           action,
           otp,
+          lat: liveCoords?.lat,
+          lng: liveCoords?.lng,
         }),
       });
       const data = await res.json();
@@ -80,7 +141,11 @@ export function ActiveDeliveryCard({
           type: "info",
         });
       } else {
-        onUpdated(data.order ?? null);
+        const nextOrder = (data.order as DeliveryOrder | null) ?? null;
+        if (nextOrder?.tracking_events) {
+          setTrackingEvents(nextOrder.tracking_events);
+        }
+        onUpdated(nextOrder);
       }
     } catch {
       showToast({
@@ -103,6 +168,46 @@ export function ActiveDeliveryCard({
     query: `${order.village || ""} ${order.shop?.district || ""}`,
   });
 
+  const liveRouteUrl = liveCoords
+    ? `https://www.google.com/maps/dir/?api=1&origin=${liveCoords.lat},${liveCoords.lng}&destination=${encodeURIComponent(
+        isPickedUp
+          ? `${order.village || ""} ${order.shop?.district || ""}`
+          : order.shop?.lat && order.shop?.lng
+          ? `${order.shop.lat},${order.shop.lng}`
+          : `${order.shop?.shop_name || ""} ${order.shop?.village || ""}`
+      )}`
+    : isPickedUp
+    ? farmerMapsUrl
+    : shopMapsUrl;
+
+  const steps = [
+    {
+      key: "assigned",
+      label: t.statusLabels.assigned,
+      done: true,
+    },
+    {
+      key: "picked_up",
+      label: t.statusLabels.picked_up,
+      done:
+        order.delivery_status === "picked_up" ||
+        order.delivery_status === "out_for_delivery" ||
+        order.delivery_status === "delivered",
+    },
+    {
+      key: "out_for_delivery",
+      label: t.statusLabels.out_for_delivery,
+      done:
+        order.delivery_status === "out_for_delivery" ||
+        order.delivery_status === "delivered",
+    },
+    {
+      key: "delivered",
+      label: t.statusLabels.delivered,
+      done: order.delivery_status === "delivered",
+    },
+  ];
+
   return (
     <section className="rounded-[24px] bg-white dark:bg-[#102016] border-2 border-emerald-500/70 dark:border-emerald-500/60 shadow-xl overflow-hidden">
       {/* Banner Header */}
@@ -124,29 +229,76 @@ export function ActiveDeliveryCard({
       </div>
 
       <div className="p-4 space-y-4">
-        {/* Progress Stepper */}
-        <div className="flex items-center gap-2 text-[11px] font-bold">
-          <div
-            className={`flex-1 py-1.5 px-2.5 rounded-xl flex items-center gap-1.5 ${
-              !isPickedUp
-                ? "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100"
-                : "bg-emerald-600 text-white"
-            }`}
-          >
-            <Store className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{t.pickupFromShop}</span>
+        {/* Live Tracking Bar & Timeline */}
+        <div className="rounded-2xl bg-emerald-50/70 dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-800 dark:text-emerald-200">
+              <Radio className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
+              <span>{t.liveTrackingOn}</span>
+            </span>
+            <a
+              href={liveRouteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-bold text-emerald-700 dark:text-[#FDD835] underline flex items-center gap-1"
+            >
+              <Navigation className="w-3 h-3" />
+              <span>{t.openLiveRoute}</span>
+            </a>
           </div>
-          <div className="w-4 h-0.5 bg-emerald-300 dark:bg-emerald-700" />
-          <div
-            className={`flex-1 py-1.5 px-2.5 rounded-xl flex items-center gap-1.5 ${
-              isPickedUp
-                ? "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100"
-                : "bg-slate-100 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400"
-            }`}
-          >
-            <UserCheck className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{t.deliverToFarmer}</span>
+
+          <div className="grid grid-cols-4 gap-1">
+            {steps.map((st) => (
+              <div key={st.key} className="space-y-1">
+                <div
+                  className={`h-1.5 rounded-full ${
+                    st.done
+                      ? "bg-emerald-600 dark:bg-[#FDD835]"
+                      : "bg-slate-200 dark:bg-slate-800"
+                  }`}
+                />
+                <p
+                  className={`text-[9px] font-bold truncate ${
+                    st.done
+                      ? "text-emerald-900 dark:text-emerald-100"
+                      : "text-slate-400"
+                  }`}
+                >
+                  {st.label}
+                </p>
+              </div>
+            ))}
           </div>
+
+          {liveCoords && (
+            <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+              GPS: {liveCoords.lat.toFixed(4)}, {liveCoords.lng.toFixed(4)} •{" "}
+              {new Date(liveCoords.updatedAt).toLocaleTimeString("en-IN", {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+              })}
+            </p>
+          )}
+
+          {trackingEvents.length > 0 && (
+            <div className="pt-1.5 border-t border-emerald-200/60 dark:border-emerald-900/50 space-y-1 max-h-24 overflow-y-auto">
+              {trackingEvents.slice(-3).map((ev) => (
+                <p
+                  key={ev.id}
+                  className="text-[10px] text-slate-600 dark:text-slate-300 flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">• {ev.note || ev.status}</span>
+                  <span className="font-mono text-slate-400 shrink-0">
+                    {new Date(ev.created_at).toLocaleTimeString("en-IN", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </p>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Step 1: Shop Pickup Card */}
@@ -154,7 +306,7 @@ export function ActiveDeliveryCard({
           className={`rounded-2xl p-3.5 border transition-all ${
             !isPickedUp
               ? "bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800"
-              : "bg-slate-50/70 dark:bg-[#0a160f] border-slate-200/80 dark:border-emerald-900/50 opacity-75"
+              : "bg-slate-50/70 dark:bg-[#0a160f] border-slate-200/80 dark:border-emerald-900/50 opacity-80"
           }`}
         >
           <div className="flex items-start justify-between gap-2">
@@ -217,7 +369,7 @@ export function ActiveDeliveryCard({
           )}
         </div>
 
-        {/* Step 2: Farmer Delivery Card */}
+        {/* Step 2: Farmer Delivery & Buyer Payment QR */}
         <div
           className={`rounded-2xl p-3.5 border transition-all ${
             isPickedUp
@@ -245,10 +397,14 @@ export function ActiveDeliveryCard({
               <p className="text-sm font-black text-emerald-800 dark:text-emerald-300">
                 ₹{order.total_amount ?? 0}
               </p>
+              {order.payment_collected && (
+                <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold">
+                  {t.paymentReceivedBadge}
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Items list */}
           {Array.isArray(order.items) && order.items.length > 0 && (
             <div className="mt-2.5 rounded-xl bg-white/80 dark:bg-[#102016] p-2.5 border border-emerald-100 dark:border-emerald-900/60 space-y-1">
               {order.items.map((item, i) => (
@@ -300,6 +456,26 @@ export function ActiveDeliveryCard({
               <span>{t.directions}</span>
             </a>
           </div>
+
+          {/* Buyer Payment QR Button */}
+          <button
+            type="button"
+            onClick={() => setShowQrModal((prev) => !prev)}
+            className="w-full mt-2.5 py-2.5 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
+          >
+            <QrCode className="w-4 h-4" />
+            <span>{t.collectPayment}</span>
+          </button>
+
+          {showQrModal && (
+            <div className="mt-3">
+              <BuyerQrPaymentCard
+                initialOrder={order}
+                onPaymentCollected={(upd) => onUpdated(upd)}
+                onClose={() => setShowQrModal(false)}
+              />
+            </div>
+          )}
 
           {isPickedUp && (
             <div className="mt-3 space-y-2.5 pt-2.5 border-t border-emerald-200/70 dark:border-emerald-800/60">

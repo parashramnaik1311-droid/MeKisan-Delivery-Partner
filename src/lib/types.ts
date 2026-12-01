@@ -16,6 +16,8 @@ export type OrderStatus =
   | "delivered"
   | "cancelled";
 
+export type KycStatus = "pending" | "submitted" | "verified" | "rejected";
+
 export interface DeliveryPartner {
   id: string;
   user_id: string;
@@ -30,6 +32,17 @@ export interface DeliveryPartner {
   is_online: boolean;
   verified: boolean;
   profile_photo: string | null;
+  aadhaar_front_url?: string | null;
+  aadhaar_back_url?: string | null;
+  selfie_url?: string | null;
+  kyc_status?: KycStatus | null;
+  bank_account_holder?: string | null;
+  bank_account_number?: string | null;
+  bank_ifsc?: string | null;
+  bank_name?: string | null;
+  upi_id?: string | null;
+  accepted_terms?: boolean;
+  accepted_terms_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -62,6 +75,17 @@ export interface OrderItem {
   amount?: number;
 }
 
+export interface OrderTrackingEvent {
+  id: string;
+  order_id: string;
+  partner_id?: string | null;
+  status: string;
+  lat?: number | null;
+  lng?: number | null;
+  note?: string | null;
+  created_at: string;
+}
+
 export interface DeliveryOrder {
   id: string;
   order_code: string | null;
@@ -83,10 +107,15 @@ export interface DeliveryOrder {
   delivered_at: string | null;
   partner_lat: number | null;
   partner_lng: number | null;
+  payment_collected?: boolean;
+  payment_method?: string | null;
+  payment_collected_at?: string | null;
+  payment_reference?: string | null;
   created_at: string;
   updated_at: string;
   shop: AgroShop | null;
   distance_km: number | null;
+  tracking_events?: OrderTrackingEvent[];
 }
 
 export interface EarningsBreakdownItem {
@@ -101,6 +130,21 @@ export interface EarningsBreakdownItem {
   updated_at: string;
 }
 
+export interface WithdrawalRecord {
+  id: string;
+  partner_id: string;
+  amount: number;
+  bank_account_holder: string;
+  bank_account_number: string;
+  bank_ifsc: string;
+  bank_name: string | null;
+  upi_id: string | null;
+  status: "pending" | "processing" | "transferred" | "failed";
+  reference_id: string;
+  created_at: string;
+  transferred_at: string | null;
+}
+
 export interface EarningsSummary {
   todayEarnings: number;
   todayDeliveries: number;
@@ -108,5 +152,16 @@ export interface EarningsSummary {
   weeklyDeliveries: number;
   totalEarnings: number;
   totalDeliveries: number;
+  totalWithdrawn: number;
+  availableBalance: number;
+  bankConfigured: boolean;
+  bankSummary: {
+    bank_account_holder: string | null;
+    bank_account_number: string | null;
+    bank_ifsc: string | null;
+    bank_name: string | null;
+    upi_id: string | null;
+  } | null;
   breakdown: EarningsBreakdownItem[];
+  withdrawals: WithdrawalRecord[];
 }

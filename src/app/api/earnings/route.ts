@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
-import type { EarningsBreakdownItem, EarningsSummary } from "@/lib/types";
+import type {
+  DeliveryPartner,
+  EarningsBreakdownItem,
+  EarningsSummary,
+  WithdrawalRecord,
+} from "@/lib/types";
 
 function getIstBoundaries() {
   const now = new Date();
@@ -26,9 +31,9 @@ export async function GET(request: Request) {
   }
 
   const supabase = getSupabaseAdminClient();
-  const { data: partner, error: partnerErr } = await supabase
+  const { data: partnerRow, error: partnerErr } = await supabase
     .from("delivery_partners")
-    .select("id")
+    .select("*")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -36,7 +41,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: partnerErr.message }, { status: 500 });
   }
 
-  if (!partner) {
+  if (!partnerRow) {
     const empty: EarningsSummary = {
       todayEarnings: 0,
       todayDeliveries: 0,
@@ -44,10 +49,17 @@ export async function GET(request: Request) {
       weeklyDeliveries: 0,
       totalEarnings: 0,
       totalDeliveries: 0,
+      totalWithdrawn: 0,
+      availableBalance: 0,
+      bankConfigured: false,
+      bankSummary: null,
       breakdown: [],
+      withdrawals: [],
     };
     return NextResponse.json(empty);
   }
+
+  const partner = partnerRow as DeliveryPartner;
 
   const { data: orders, error: ordersErr } = await supabase
     .from("orders")
@@ -118,6 +130,33 @@ export async function GET(request: Request) {
     };
   });
 
+  let withdrawals: WithdrawalRecord[] = [];
+  const { data: wdRows, error: wdErr } = await supabase
+    .from("partner_withdrawals")
+    .select("*")
+    .eq("partner_id", partner.id)
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (!wdErr && wdRows) {
+    withdrawals = wdRows as WithdrawalRecord[];
+  }
+
+  const totalWithdrawn = withdrawals
+    .filter((w) => w.status !== "failed")
+    .reduce((sum, w) => sum + Number(w.amount ?? 0), 0);
+
+  const availableBalance = Math.max(
+    0,
+    Math.round((totalEarnings - totalWithdrawn) * 100) / 100
+  );
+
+  const bankConfigured = Boolean(
+    partner.bank_account_holder?.trim() &&
+      partner.bank_account_number?.trim() &&
+      partner.bank_ifsc?.trim()
+  );
+
   const summary: EarningsSummary = {
     todayEarnings,
     todayDeliveries,
@@ -125,7 +164,20 @@ export async function GET(request: Request) {
     weeklyDeliveries,
     totalEarnings,
     totalDeliveries: realOrders.length,
+    totalWithdrawn,
+    availableBalance,
+    bankConfigured,
+    bankSummary: bankConfigured
+      ? {
+          bank_account_holder: partner.bank_account_holder ?? null,
+          bank_account_number: partner.bank_account_number ?? null,
+          bank_ifsc: partner.bank_ifsc ?? null,
+          bank_name: partner.bank_name ?? null,
+          upi_id: partner.upi_id ?? null,
+        }
+      : null,
     breakdown,
+    withdrawals,
   };
 
   return NextResponse.json(summary);

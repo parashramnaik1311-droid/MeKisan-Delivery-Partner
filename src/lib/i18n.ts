@@ -93,6 +93,48 @@ type Dict = {
   noAlertsYet: string;
   markAllRead: string;
   tapToEnableNotifs: string;
+  kycSectionTitle: string;
+  aadhaarFront: string;
+  aadhaarBack: string;
+  selfiePhoto: string;
+  uploadPhoto: string;
+  changePhoto: string;
+  kycRequiredError: string;
+  bankSectionTitle: string;
+  accountHolder: string;
+  accountNumber: string;
+  ifscCode: string;
+  bankName: string;
+  upiIdOptional: string;
+  acceptTermsLabel: string;
+  termsTitle: string;
+  privacyTitle: string;
+  rulesTitle: string;
+  termsRequiredError: string;
+  walletBalance: string;
+  totalWithdrawn: string;
+  withdrawToBank: string;
+  enterWithdrawAmount: string;
+  withdrawNow: string;
+  withdrawing: string;
+  withdrawSuccess: string;
+  withdrawalHistory: string;
+  noWithdrawalsYet: string;
+  addBankFirst: string;
+  insufficientBalance: string;
+  fullBalance: string;
+  liveTrackingOn: string;
+  liveTimeline: string;
+  openLiveRoute: string;
+  collectPayment: string;
+  enterOrderNumber: string;
+  lookupOrder: string;
+  paymentAmount: string;
+  generateQr: string;
+  buyerScanQrTitle: string;
+  markPaymentReceived: string;
+  paymentReceivedBadge: string;
+  qrUpiLabel: string;
   installApp: string;
   installDesc: string;
   installedBadge: string;
@@ -197,6 +239,48 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     noAlertsYet: "सध्या कोणतेही नवीन अलर्ट नाहीत.",
     markAllRead: "सर्व वाचले",
     tapToEnableNotifs: "लाइव्ह ऑर्डर अलर्टसाठी नोटिफिकेशन सुरू करा",
+    kycSectionTitle: "KYC कागदपत्रे (आधार व सेल्फी)",
+    aadhaarFront: "आधार कार्ड (पुढील बाजू)",
+    aadhaarBack: "आधार कार्ड (मागील बाजू)",
+    selfiePhoto: "तुमचा सेल्फी फोटो",
+    uploadPhoto: "फोटो अपलोड करा",
+    changePhoto: "फोटो बदला",
+    kycRequiredError: "कृपया आधार फ्रंट, आधार बॅक आणि सेल्फी फोटो अपलोड करा.",
+    bankSectionTitle: "बँक खाते तपशील (कमाई काढण्यासाठी)",
+    accountHolder: "खातेधारकाचे नाव",
+    accountNumber: "बँक खाते क्रमांक",
+    ifscCode: "IFSC कोड",
+    bankName: "बँकेचे नाव",
+    upiIdOptional: "UPI ID (QR पेमेंटसाठी / पर्यायी)",
+    acceptTermsLabel: "मी MeKisan च्या अटी व शर्ती, गोपनीयता धोरण आणि रायडर नियम मान्य करतो.",
+    termsTitle: "अटी व शर्ती",
+    privacyTitle: "गोपनीयता धोरण",
+    rulesTitle: "रायडर नियम",
+    termsRequiredError: "कृपया अटी व शर्ती आणि नियम मान्य करा.",
+    walletBalance: "उपलब्ध वॉलेट शिल्लक",
+    totalWithdrawn: "बँकेत काढलेली रक्कम",
+    withdrawToBank: "बँक खात्यात पैसे काढा",
+    enterWithdrawAmount: "काढायची रक्कम टाका (₹)",
+    withdrawNow: "बँकेत ट्रान्सफर करा",
+    withdrawing: "ट्रान्सफर होत आहे...",
+    withdrawSuccess: "रक्कम तुमच्या बँक खात्यात यशस्वीरित्या ट्रान्सफर झाली!",
+    withdrawalHistory: "बँक ट्रान्सफर इतिहास",
+    noWithdrawalsYet: "अद्याप कोणतेही पैसे काढलेले नाहीत.",
+    addBankFirst: "पैसे काढण्यासाठी आधी प्रोफाइलमध्ये बँक तपशील जोडा.",
+    insufficientBalance: "वॉलेटमध्ये पुरेशी शिल्लक नाही.",
+    fullBalance: "पूर्ण शिल्लक",
+    liveTrackingOn: "लाइव्ह GPS ट्रॅकिंग सुरू",
+    liveTimeline: "ऑर्डर लाइव्ह ट्रॅकिंग",
+    openLiveRoute: "लाइव्ह नकाशा पहा",
+    collectPayment: "खरेदीदाराकडून पेमेंट घ्या (QR)",
+    enterOrderNumber: "ऑर्डर नंबर टाका (उदा. MK-1001)",
+    lookupOrder: "ऑर्डर शोधा",
+    paymentAmount: "पेमेंट रक्कम (₹)",
+    generateQr: "QR कोड तयार करा",
+    buyerScanQrTitle: "खरेदीदाराने पेमेंटसाठी हा QR स्कॅन करावा",
+    markPaymentReceived: "पेमेंट मिळाले (Confirm)",
+    paymentReceivedBadge: "पेमेंट प्राप्त ✓",
+    qrUpiLabel: "पेमेंट UPI ID",
     installApp: "अ‍ॅप इन्स्टॉल करा (PWA)",
     installDesc: "होम स्क्रीनवर MeKisan Partner जोडा.",
     installedBadge: "अ‍ॅप इन्स्टॉल मोडमध्ये सुरू आहे",
@@ -310,6 +394,48 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     noAlertsYet: "अभी कोई नया अलर्ट नहीं है।",
     markAllRead: "सभी पढ़ें",
     tapToEnableNotifs: "लाइव ऑर्डर अलर्ट के लिए नोटिफिकेशन चालू करें",
+    kycSectionTitle: "KYC दस्तावेज़ (आधार और सेल्फी)",
+    aadhaarFront: "आधार कार्ड (सामने)",
+    aadhaarBack: "आधार कार्ड (पीछे)",
+    selfiePhoto: "आपकी सेल्फी फोटो",
+    uploadPhoto: "फोटो अपलोड करें",
+    changePhoto: "फोटो बदलें",
+    kycRequiredError: "कृपया आधार फ्रंट, आधार बैक और सेल्फी अपलोड करें।",
+    bankSectionTitle: "बैंक खाता विवरण (कमाई निकालने हेतु)",
+    accountHolder: "खाताधारक का नाम",
+    accountNumber: "बैंक खाता नंबर",
+    ifscCode: "IFSC कोड",
+    bankName: "बैंक का नाम",
+    upiIdOptional: "UPI ID (QR पेमेंट हेतु / वैकल्पिक)",
+    acceptTermsLabel: "मैं MeKisan की नियम व शर्तें, गोपनीयता नीति और राइडर नियम स्वीकार करता हूं।",
+    termsTitle: "नियम व शर्तें",
+    privacyTitle: "गोपनीयता नीति",
+    rulesTitle: "राइडर नियम",
+    termsRequiredError: "कृपया नियम व शर्तें स्वीकार करें।",
+    walletBalance: "उपलब्ध वॉलेट बैलेंस",
+    totalWithdrawn: "बैंक में निकाली राशि",
+    withdrawToBank: "बैंक खाते में पैसे निकालें",
+    enterWithdrawAmount: "निकालने की राशि दर्ज करें (₹)",
+    withdrawNow: "बैंक में ट्रांसफर करें",
+    withdrawing: "ट्रांसफर हो रहा है...",
+    withdrawSuccess: "राशि आपके बैंक खाते में सफलतापूर्वक ट्रांसफर हो गई!",
+    withdrawalHistory: "बैंक ट्रांसफर इतिहास",
+    noWithdrawalsYet: "अभी तक कोई निकासी नहीं हुई है।",
+    addBankFirst: "पैसे निकालने के लिए पहले प्रोफ़ाइल में बैंक विवरण जोड़ें।",
+    insufficientBalance: "वॉलेट में पर्याप्त बैलेंस नहीं है।",
+    fullBalance: "पूरा बैलेंस",
+    liveTrackingOn: "लाइव GPS ट्रैकिंग चालू",
+    liveTimeline: "ऑर्डर लाइव ट्रैकिंग",
+    openLiveRoute: "लाइव रूट देखें",
+    collectPayment: "ग्राहक से पेमेंट लें (QR)",
+    enterOrderNumber: "ऑर्डर नंबर दर्ज करें (उदा. MK-1001)",
+    lookupOrder: "ऑर्डर खोजें",
+    paymentAmount: "पेमेंट राशि (₹)",
+    generateQr: "QR कोड बनाएं",
+    buyerScanQrTitle: "भुगतान के लिए ग्राहक इस QR को स्कैन करें",
+    markPaymentReceived: "पेमेंट प्राप्त हुआ (Confirm)",
+    paymentReceivedBadge: "पेमेंट प्राप्त ✓",
+    qrUpiLabel: "पेमेंट UPI ID",
     installApp: "ऐप इंस्टॉल करें (PWA)",
     installDesc: "होम स्क्रीन पर MeKisan Partner जोड़ें।",
     installedBadge: "ऐप इंस्टॉल मोड में चल रहा है",
@@ -423,6 +549,48 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     noAlertsYet: "No order alerts yet.",
     markAllRead: "Mark read",
     tapToEnableNotifs: "Tap to enable live order notifications",
+    kycSectionTitle: "KYC Verification (Aadhaar & Selfie)",
+    aadhaarFront: "Aadhaar Card (Front)",
+    aadhaarBack: "Aadhaar Card (Back)",
+    selfiePhoto: "Live Selfie Photo",
+    uploadPhoto: "Upload Photo",
+    changePhoto: "Change Photo",
+    kycRequiredError: "Please upload Aadhaar front, Aadhaar back, and your selfie.",
+    bankSectionTitle: "Bank Details (For Wallet Payouts)",
+    accountHolder: "Account Holder Name",
+    accountNumber: "Bank Account Number",
+    ifscCode: "IFSC Code",
+    bankName: "Bank Name",
+    upiIdOptional: "UPI ID (For Buyer QR / Optional)",
+    acceptTermsLabel: "I agree to MeKisan Terms & Conditions, Privacy Policy, and Partner Rules.",
+    termsTitle: "Terms & Conditions",
+    privacyTitle: "Privacy Policy",
+    rulesTitle: "Partner Rules",
+    termsRequiredError: "Please accept Terms & Conditions and Partner Rules.",
+    walletBalance: "Available Wallet Balance",
+    totalWithdrawn: "Transferred to Bank",
+    withdrawToBank: "Withdraw to Bank Account",
+    enterWithdrawAmount: "Enter amount to withdraw (₹)",
+    withdrawNow: "Transfer to Bank",
+    withdrawing: "Transferring...",
+    withdrawSuccess: "Amount transferred from wallet to your bank account!",
+    withdrawalHistory: "Bank Transfer History",
+    noWithdrawalsYet: "No bank withdrawals yet.",
+    addBankFirst: "Add your bank account details in Profile first to withdraw.",
+    insufficientBalance: "Insufficient wallet balance.",
+    fullBalance: "Full Balance",
+    liveTrackingOn: "Live GPS Tracking Active",
+    liveTimeline: "Live Order Tracking",
+    openLiveRoute: "Open Live Route",
+    collectPayment: "Collect Buyer Payment (QR)",
+    enterOrderNumber: "Enter Order Number (e.g. MK-1001)",
+    lookupOrder: "Find Order",
+    paymentAmount: "Payment Amount (₹)",
+    generateQr: "Generate QR Code",
+    buyerScanQrTitle: "Buyer can scan & pay via any UPI app",
+    markPaymentReceived: "Mark Payment Received",
+    paymentReceivedBadge: "Payment Received ✓",
+    qrUpiLabel: "Receiving UPI ID",
     installApp: "Install Partner App (PWA)",
     installDesc: "Add MeKisan Partner to your home screen for instant radar access.",
     installedBadge: "Running in installed app mode",

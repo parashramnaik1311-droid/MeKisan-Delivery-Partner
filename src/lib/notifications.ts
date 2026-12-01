@@ -3,6 +3,9 @@
 export function playOrderAlertSound(): void {
   if (typeof window === "undefined") return;
   try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate([240, 100, 240, 100, 320]);
+    }
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

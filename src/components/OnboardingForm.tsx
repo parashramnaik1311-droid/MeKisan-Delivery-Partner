@@ -1,17 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   Bike,
   Car,
   Compass,
+  Landmark,
   Loader2,
   MapPin,
   Phone,
+  ShieldCheck,
   Truck,
   User as UserIcon,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
+import { KycDocUpload } from "./KycDocUpload";
 import { SERVICE_DISTRICTS, findNearestDistrict } from "@/lib/geo";
 import type { VehicleType } from "@/lib/types";
 
@@ -48,6 +52,22 @@ export function OnboardingForm() {
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
+
+  // KYC Uploads
+  const [aadhaarFrontUrl, setAadhaarFrontUrl] = useState<string | null>(null);
+  const [aadhaarBackUrl, setAadhaarBackUrl] = useState<string | null>(null);
+  const [selfieUrl, setSelfieUrl] = useState<string | null>(null);
+
+  // Bank Details
+  const [bankAccountHolder, setBankAccountHolder] = useState(initialName);
+  const [bankAccountNumber, setBankAccountNumber] = useState("");
+  const [bankIfsc, setBankIfsc] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [upiId, setUpiId] = useState("");
+
+  // Terms acceptance
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,8 +111,23 @@ export function OnboardingForm() {
     setError(null);
 
     const cleanedPhone = phone.replace(/\D/g, "");
-    if (!fullName.trim() || cleanedPhone.length !== 10 || !vehicleNumber.trim() || !village.trim()) {
+    if (
+      !fullName.trim() ||
+      cleanedPhone.length !== 10 ||
+      !vehicleNumber.trim() ||
+      !village.trim()
+    ) {
       setError("Please fill all required details with a valid 10-digit mobile number.");
+      return;
+    }
+
+    if (!aadhaarFrontUrl || !aadhaarBackUrl || !selfieUrl) {
+      setError(t.kycRequiredError);
+      return;
+    }
+
+    if (!acceptedTerms) {
+      setError(t.termsRequiredError);
       return;
     }
 
@@ -110,6 +145,15 @@ export function OnboardingForm() {
           district,
           lat: coords?.lat ?? districtCentroid?.lat ?? null,
           lng: coords?.lng ?? districtCentroid?.lng ?? null,
+          aadhaar_front_url: aadhaarFrontUrl,
+          aadhaar_back_url: aadhaarBackUrl,
+          selfie_url: selfieUrl,
+          bank_account_holder: bankAccountHolder.trim() || fullName.trim(),
+          bank_account_number: bankAccountNumber.replace(/\s+/g, ""),
+          bank_ifsc: bankIfsc.trim().toUpperCase(),
+          bank_name: bankName.trim(),
+          upi_id: upiId.trim(),
+          accepted_terms: true,
         }),
       });
       const data = await res.json();
@@ -150,7 +194,7 @@ export function OnboardingForm() {
 
         <form
           onSubmit={handleSubmit}
-          className="rounded-[24px] bg-white dark:bg-[#102016] p-5 shadow-md border border-emerald-100 dark:border-emerald-900/60 space-y-4"
+          className="rounded-[24px] bg-white dark:bg-[#102016] p-5 shadow-md border border-emerald-100 dark:border-emerald-900/60 space-y-5"
         >
           {error && (
             <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 font-medium">
@@ -158,156 +202,295 @@ export function OnboardingForm() {
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
-              {t.fullName} *
-            </label>
-            <div className="relative">
-              <UserIcon className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
-              {t.phone} *
-            </label>
-            <div className="relative">
-              <Phone className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="tel"
-                inputMode="numeric"
-                maxLength={10}
-                required
-                placeholder={t.phoneHint}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
-                className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">
-              {t.vehicleType} *
-            </label>
-            <div className="grid grid-cols-2 gap-2.5">
-              {VEHICLE_TYPES.map((vt) => {
-                const Icon = vt.icon;
-                const active = vehicleType === vt.id;
-                return (
-                  <button
-                    key={vt.id}
-                    type="button"
-                    onClick={() => setVehicleType(vt.id)}
-                    className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border text-xs font-bold transition-all ${
-                      active
-                        ? "mk-gradient text-white border-transparent shadow-md"
-                        : "bg-slate-50 dark:bg-[#0a160f] border-slate-200 dark:border-emerald-800 text-slate-700 dark:text-slate-200"
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    <span>{t.vehicleOptions[vt.id]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
-              {t.vehicleNumber} *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="MH 12 AB 1234"
-              value={vehicleNumber}
-              onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-              className="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
-
-          <div className="pt-1 border-t border-slate-100 dark:border-emerald-900/50 space-y-3">
-            <button
-              type="button"
-              onClick={handleDetectGps}
-              disabled={gpsLoading}
-              className="w-full py-2.5 px-4 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-2 hover:bg-emerald-100 transition-colors"
-            >
-              {gpsLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Compass className="w-4 h-4" />
-              )}
-              <span>{t.detectGps}</span>
-            </button>
-            {gpsStatus && (
-              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 text-center">
-                {gpsStatus}
-              </p>
-            )}
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                  {t.stateLabel}
-                </label>
-                <select
-                  value={selectedState}
-                  onChange={(e) =>
-                    handleStateChange(
-                      e.target.value as "Maharashtra" | "Goa" | "Karnataka"
-                    )
-                  }
-                  className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-                >
-                  {STATES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                  {t.districtLabel}
-                </label>
-                <select
-                  value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-                >
-                  {stateDistricts.map((d) => (
-                    <option key={d.district} value={d.district}>
-                      {d.district}
-                    </option>
-                  ))}
-                </select>
+          {/* Basic + Vehicle Info */}
+          <div className="space-y-3.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
+                {t.fullName} *
+              </label>
+              <div className="relative">
+                <UserIcon className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
-                {t.villageLabel} *
+                {t.phone} *
               </label>
               <div className="relative">
-                <MapPin className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Phone className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
                   required
-                  placeholder="Baramati / Nipani / Mapusa"
-                  value={village}
-                  onChange={(e) => setVillage(e.target.value)}
+                  placeholder={t.phoneHint}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
                   className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">
+                {t.vehicleType} *
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                {VEHICLE_TYPES.map((vt) => {
+                  const Icon = vt.icon;
+                  const active = vehicleType === vt.id;
+                  return (
+                    <button
+                      key={vt.id}
+                      type="button"
+                      onClick={() => setVehicleType(vt.id)}
+                      className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border text-xs font-bold transition-all ${
+                        active
+                          ? "mk-gradient text-white border-transparent shadow-md"
+                          : "bg-slate-50 dark:bg-[#0a160f] border-slate-200 dark:border-emerald-800 text-slate-700 dark:text-slate-200"
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      <span>{t.vehicleOptions[vt.id]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
+                {t.vehicleNumber} *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="MH 12 AB 1234"
+                value={vehicleNumber}
+                onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                className="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 dark:border-emerald-900/50 space-y-3">
+              <button
+                type="button"
+                onClick={handleDetectGps}
+                disabled={gpsLoading}
+                className="w-full py-2.5 px-4 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-2 hover:bg-emerald-100 transition-colors"
+              >
+                {gpsLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Compass className="w-4 h-4" />
+                )}
+                <span>{t.detectGps}</span>
+              </button>
+              {gpsStatus && (
+                <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 text-center">
+                  {gpsStatus}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    {t.stateLabel}
+                  </label>
+                  <select
+                    value={selectedState}
+                    onChange={(e) =>
+                      handleStateChange(
+                        e.target.value as "Maharashtra" | "Goa" | "Karnataka"
+                      )
+                    }
+                    className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                  >
+                    {STATES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    {t.districtLabel}
+                  </label>
+                  <select
+                    value={district}
+                    onChange={(e) => setDistrict(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                  >
+                    {stateDistricts.map((d) => (
+                      <option key={d.district} value={d.district}>
+                        {d.district}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
+                  {t.villageLabel} *
+                </label>
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Baramati / Nipani / Mapusa"
+                    value={village}
+                    onChange={(e) => setVillage(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* KYC Uploads: Aadhaar Front, Back & Selfie */}
+          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-3">
+            <h2 className="text-xs font-extrabold uppercase tracking-wide text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4" />
+              <span>{t.kycSectionTitle}</span>
+            </h2>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <KycDocUpload
+                kind="aadhaar_front"
+                label={t.aadhaarFront}
+                value={aadhaarFrontUrl}
+                onChange={setAadhaarFrontUrl}
+              />
+              <KycDocUpload
+                kind="aadhaar_back"
+                label={t.aadhaarBack}
+                value={aadhaarBackUrl}
+                onChange={setAadhaarBackUrl}
+              />
+            </div>
+
+            <KycDocUpload
+              kind="selfie"
+              label={t.selfiePhoto}
+              value={selfieUrl}
+              onChange={setSelfieUrl}
+              preferSelfieCamera
+            />
+          </div>
+
+          {/* Bank Details */}
+          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-3">
+            <h2 className="text-xs font-extrabold uppercase tracking-wide text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+              <Landmark className="w-4 h-4" />
+              <span>{t.bankSectionTitle}</span>
+            </h2>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                {t.accountHolder}
+              </label>
+              <input
+                type="text"
+                value={bankAccountHolder}
+                onChange={(e) => setBankAccountHolder(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.accountNumber}
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={bankAccountNumber}
+                  onChange={(e) =>
+                    setBankAccountNumber(e.target.value.replace(/\D/g, ""))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.ifscCode}
+                </label>
+                <input
+                  type="text"
+                  maxLength={11}
+                  placeholder="SBIN0001234"
+                  value={bankIfsc}
+                  onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono uppercase"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.bankName}
+                </label>
+                <input
+                  type="text"
+                  placeholder="SBI / Bank of Maharashtra"
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.upiIdOptional}
+                </label>
+                <input
+                  type="text"
+                  placeholder="name@okaxis"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Terms, Privacy & Rules */}
+          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-emerald-700 rounded"
+              />
+              <span className="text-xs text-slate-700 dark:text-slate-200 leading-snug">
+                {t.acceptTermsLabel}
+              </span>
+            </label>
+            <div className="flex flex-wrap gap-3 pl-6 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+              <Link href="/legal" target="_blank" className="underline">
+                {t.termsTitle}
+              </Link>
+              <Link href="/legal" target="_blank" className="underline">
+                {t.privacyTitle}
+              </Link>
+              <Link href="/legal" target="_blank" className="underline">
+                {t.rulesTitle}
+              </Link>
             </div>
           </div>
 

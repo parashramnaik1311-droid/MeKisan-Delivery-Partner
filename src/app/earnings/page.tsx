@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
+  ArrowDownToLine,
   Award,
   CalendarDays,
   CheckCircle2,
   IndianRupee,
+  Landmark,
   Loader2,
   TrendingUp,
   Wallet,
@@ -28,29 +31,82 @@ function formatDate(iso: string | null): string {
   }
 }
 
+function maskAccountNumber(num: string | null | undefined): string {
+  if (!num) return "";
+  if (num.length <= 4) return num;
+  return `•••• ${num.slice(-4)}`;
+}
+
 export default function EarningsPage() {
-  const { t, partner, authFetch } = useApp();
+  const { t, partner, authFetch, showToast } = useApp();
   const [summary, setSummary] = useState<EarningsSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawing, setWithdrawing] = useState(false);
+
+  const loadEarnings = useCallback(async () => {
+    if (!partner) return;
+    try {
+      const res = await authFetch("/api/earnings", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as EarningsSummary;
+        setSummary(data);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [authFetch, partner]);
 
   useEffect(() => {
     if (!partner) return;
-    let active = true;
-    (async () => {
-      try {
-        const res = await authFetch("/api/earnings", { cache: "no-store" });
-        if (res.ok && active) {
-          const data = (await res.json()) as EarningsSummary;
-          setSummary(data);
-        }
-      } finally {
-        if (active) setLoading(false);
+    const id = requestAnimationFrame(() => {
+      void loadEarnings();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [partner, loadEarnings]);
+
+  const handleWithdraw = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Number(withdrawAmount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    if (summary && amt > summary.availableBalance) {
+      showToast({
+        title: t.appName,
+        body: t.insufficientBalance,
+        type: "error",
+      });
+      return;
+    }
+
+    setWithdrawing(true);
+    try {
+      const res = await authFetch("/api/withdrawals", {
+        method: "POST",
+        body: JSON.stringify({ amount: amt }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast({
+          title: t.appName,
+          body: data.error || "Withdrawal failed",
+          type: "error",
+        });
+        return;
       }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [authFetch, partner]);
+
+      setWithdrawAmount("");
+      showToast({
+        title: t.appName,
+        body: `${t.withdrawSuccess} (${data.withdrawal?.reference_id || ""})`,
+        type: "info",
+      });
+      await loadEarnings();
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
+  const availableBalance = summary?.availableBalance ?? 0;
 
   return (
     <MobileShell>
@@ -60,16 +116,16 @@ export default function EarningsPage() {
         </div>
       ) : (
         <>
-          {/* Total Earnings Hero Card */}
+          {/* Wallet Balance Hero Card */}
           <section className="rounded-[24px] mk-gradient p-5 text-white shadow-xl space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs font-bold text-emerald-100/90">
-                  {t.totalEarnings}
+                  {t.walletBalance}
                 </p>
                 <p className="text-3xl font-black mt-1 flex items-center">
                   <IndianRupee className="w-6 h-6 mr-0.5 text-[#FDD835]" />
-                  {summary?.totalEarnings ?? 0}
+                  {availableBalance}
                 </p>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center">
@@ -77,15 +133,127 @@ export default function EarningsPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-white/15 text-xs">
-              <span className="flex items-center gap-1.5 font-semibold text-emerald-100">
-                <Award className="w-4 h-4 text-[#FDD835]" />
-                {t.completedCount}
-              </span>
-              <span className="px-3 py-0.5 rounded-full bg-[#FDD835] text-emerald-950 font-black">
-                {summary?.totalDeliveries ?? 0}
-              </span>
+            <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/15 text-xs">
+              <div>
+                <p className="text-[10px] text-emerald-100/80">{t.totalEarnings}</p>
+                <p className="font-black">₹{summary?.totalEarnings ?? 0}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-emerald-100/80">{t.totalWithdrawn}</p>
+                <p className="font-black text-[#FDD835]">
+                  ₹{summary?.totalWithdrawn ?? 0}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] text-emerald-100/80 flex items-center justify-end gap-1">
+                  <Award className="w-3 h-3 text-[#FDD835]" />
+                  {t.completedCount}
+                </p>
+                <p className="font-black">{summary?.totalDeliveries ?? 0}</p>
+              </div>
             </div>
+          </section>
+
+          {/* Bank Withdrawal Section */}
+          <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-200 dark:border-emerald-800 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-[#FDD835] flex items-center justify-center">
+                  <Landmark className="w-4 h-4" />
+                </div>
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  {t.withdrawToBank}
+                </h2>
+              </div>
+            </div>
+
+            {!summary?.bankConfigured ? (
+              <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3 space-y-2">
+                <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                  {t.addBankFirst}
+                </p>
+                <Link
+                  href="/profile"
+                  className="inline-block px-3.5 py-2 rounded-xl mk-gradient text-white text-xs font-extrabold"
+                >
+                  {t.editDetails} →
+                </Link>
+              </div>
+            ) : (
+              <form onSubmit={handleWithdraw} className="space-y-3">
+                <div className="rounded-2xl bg-slate-50 dark:bg-[#0a160f] px-3.5 py-2.5 border border-slate-100 dark:border-emerald-900/50 flex items-center justify-between text-xs">
+                  <div>
+                    <p className="font-extrabold text-slate-900 dark:text-white">
+                      {summary.bankSummary?.bank_account_holder}
+                    </p>
+                    <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      {summary.bankSummary?.bank_name || "Bank"} •{" "}
+                      {maskAccountNumber(summary.bankSummary?.bank_account_number)} •{" "}
+                      {summary.bankSummary?.bank_ifsc}
+                    </p>
+                  </div>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                </div>
+
+                {/* Quick Amount Chips */}
+                <div className="flex flex-wrap gap-1.5">
+                  {[100, 200, 500].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      disabled={availableBalance < amt}
+                      onClick={() => setWithdrawAmount(String(amt))}
+                      className="px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800 text-xs font-extrabold text-emerald-800 dark:text-emerald-200 disabled:opacity-40"
+                    >
+                      ₹{amt}
+                    </button>
+                  ))}
+                  {availableBalance > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawAmount(String(availableBalance))}
+                      className="px-3 py-1.5 rounded-full bg-[#FDD835] text-emerald-950 text-xs font-black"
+                    >
+                      {t.fullBalance} (₹{availableBalance})
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <IndianRupee className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="number"
+                      min="1"
+                      max={availableBalance > 0 ? availableBalance : undefined}
+                      step="0.01"
+                      required
+                      placeholder={t.enterWithdrawAmount}
+                      value={withdrawAmount}
+                      onChange={(e) => setWithdrawAmount(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm font-extrabold"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={
+                      withdrawing ||
+                      availableBalance <= 0 ||
+                      !withdrawAmount ||
+                      Number(withdrawAmount) <= 0
+                    }
+                    className="px-4 py-2.5 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md disabled:opacity-50 shrink-0"
+                  >
+                    {withdrawing ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ArrowDownToLine className="w-4 h-4 text-[#FDD835]" />
+                    )}
+                    <span>{withdrawing ? t.withdrawing : t.withdrawNow}</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </section>
 
           {/* Daily & Weekly Summary Cards */}
@@ -119,6 +287,48 @@ export default function EarningsPage() {
                 {summary?.weeklyDeliveries ?? 0} {t.completedCount}
               </p>
             </div>
+          </section>
+
+          {/* Bank Withdrawal History */}
+          <section className="space-y-2.5">
+            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white px-1">
+              {t.withdrawalHistory}
+            </h2>
+            {!summary?.withdrawals?.length ? (
+              <div className="rounded-[24px] bg-white dark:bg-[#102016] p-5 text-center border border-emerald-100 dark:border-emerald-900/60 text-xs text-slate-500 dark:text-slate-400">
+                {t.noWithdrawalsYet}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {summary.withdrawals.map((wd) => (
+                  <div
+                    key={wd.id}
+                    className="rounded-[20px] bg-white dark:bg-[#102016] p-3.5 border border-emerald-100 dark:border-emerald-900/60 shadow-sm flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-mono font-extrabold text-slate-900 dark:text-white truncate">
+                        {wd.reference_id}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {wd.bank_name || "Bank"}{" "}
+                        {maskAccountNumber(wd.bank_account_number)} • {wd.bank_ifsc}
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        {formatDate(wd.transferred_at || wd.created_at)}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="block text-sm font-black text-emerald-700 dark:text-[#FDD835]">
+                        ₹{wd.amount}
+                      </span>
+                      <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[9px] font-extrabold uppercase">
+                        {wd.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Per-Order Breakdown */}

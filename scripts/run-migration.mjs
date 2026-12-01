@@ -55,7 +55,27 @@ async function checkSchemaStatus() {
     );
 
     const ordersRes = await fetch(
-      `${supabaseUrl}/rest/v1/orders?select=id,delivery_partner_id,delivery_status,delivery_fee,pickup_otp,delivery_otp,picked_up_at,delivered_at,partner_lat,partner_lng&limit=1`,
+      `${supabaseUrl}/rest/v1/orders?select=id,delivery_partner_id,delivery_status,delivery_fee,pickup_otp,delivery_otp,picked_up_at,delivered_at,partner_lat,partner_lng,payment_collected&limit=1`,
+      {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      }
+    );
+
+    const withdrawalsRes = await fetch(
+      `${supabaseUrl}/rest/v1/partner_withdrawals?select=id&limit=1`,
+      {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      }
+    );
+
+    const trackingRes = await fetch(
+      `${supabaseUrl}/rest/v1/order_tracking_events?select=id&limit=1`,
       {
         headers: {
           apikey: serviceRoleKey,
@@ -66,13 +86,17 @@ async function checkSchemaStatus() {
 
     const dpReady = dpRes.ok;
     const ordersReady = ordersRes.ok;
+    const withdrawalsReady = withdrawalsRes.ok;
+    const trackingReady = trackingRes.ok;
 
     console.log(`Schema check against ${supabaseUrl}:`);
-    console.log(`  - public.delivery_partners table: ${dpReady ? "READY" : `MISSING (${dpRes.status})`}`);
-    console.log(`  - public.orders delivery columns: ${ordersReady ? "READY" : `MISSING (${ordersRes.status})`}`);
+    console.log(`  - public.delivery_partners table (005): ${dpReady ? "READY" : `MISSING (${dpRes.status})`}`);
+    console.log(`  - public.orders delivery & payment columns (005/006): ${ordersReady ? "READY" : `MISSING (${ordersRes.status})`}`);
+    console.log(`  - public.partner_withdrawals table (006): ${withdrawalsReady ? "READY" : `MISSING (${withdrawalsRes.status})`}`);
+    console.log(`  - public.order_tracking_events table (006): ${trackingReady ? "READY" : `MISSING (${trackingRes.status})`}`);
 
-    if (dpReady && ordersReady) {
-      console.log("\nMigration 005 is already applied and verified!");
+    if (dpReady && ordersReady && withdrawalsReady && trackingReady) {
+      console.log("\nMigrations 005 & 006 are already applied and verified!");
       process.exit(0);
     }
   } catch (err) {
