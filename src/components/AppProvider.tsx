@@ -458,6 +458,64 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(interval);
   }, [partner?.is_online, session?.user, authFetch]);
 
+  // Global Zomato-style Realtime Order Radar across ALL Partner App tabs when Online
+  useEffect(() => {
+    if (!partner?.is_online || !session?.user) return;
+    const supabase = getSupabaseBrowserClient();
+
+    const checkIncomingOrders = async () => {
+      if (typeof window !== "undefined" && window.location.pathname === "/") return;
+      try {
+        const res = await authFetch("/api/deliveries?scope=radar", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const avail = (data.availableOrders as DeliveryOrder[]) ?? [];
+        for (const ord of avail) {
+          if (!seenOrderIdsRef.current.has(ord.id)) {
+            seenOrderIdsRef.current.add(ord.id);
+            notifyNewOrder(ord);
+          }
+        }
+      } catch {}
+    };
+
+    const channel = supabase
+      .channel(`global-partner-orders-${partner.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "orders",
+          filter: "delivery_mode=eq.delivery",
+        },
+        (payload) => {
+          const rec = (payload.new || {}) as {
+            id?: string;
+            order_code?: string | null;
+            status?: string;
+            delivery_partner_id?: string | null;
+          };
+          if (rec.order_code?.toUpperCase().startsWith("ENQ-")) return;
+          if (rec.status === "accepted" && !rec.delivery_partner_id) {
+            void checkIncomingOrders();
+          }
+        }
+      )
+      .subscribe();
+
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void checkIncomingOrders();
+      }
+    }, 8000);
+
+    return () => {
+      clearInterval(poll);
+      supabase.removeChannel(channel);
+    };
+  }, [partner?.id, partner?.is_online, session?.user, authFetch, notifyNewOrder]);
+
   const toggleOnline = useCallback(async () => {
     if (!partner || togglingDuty) return;
     setTogglingDuty(true);

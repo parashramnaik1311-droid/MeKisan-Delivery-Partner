@@ -552,6 +552,15 @@ export async function PATCH(request: Request) {
       .maybeSingle();
 
     if (payErr) {
+      if (payErr.message?.includes("does not exist")) {
+        return NextResponse.json(
+          {
+            error: "Run Supabase migration 006_kyc_wallet_tracking_qr.sql first to record QR/Cash payment columns.",
+            migrationRequired: true,
+          },
+          { status: 503 }
+        );
+      }
       return NextResponse.json({ error: payErr.message }, { status: 500 });
     }
     if (!updated) {
