@@ -34,10 +34,15 @@ export function ActiveDeliveryCard({
   order: DeliveryOrder;
   onUpdated: (updated: DeliveryOrder | null) => void;
 }) {
-  const { t, authFetch, showToast } = useApp();
+  const { t, partner, authFetch, showToast } = useApp();
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [otpInput, setOtpInput] = useState("");
   const [otpError, setOtpError] = useState<string | null>(null);
+  const [localOtpVerified, setLocalOtpVerified] = useState(Boolean(order.otp_verified));
+  const [orderIdInput, setOrderIdInput] = useState(order.order_code || "");
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [qrError, setQrError] = useState<string | null>(null);
+  const [localPaid, setLocalPaid] = useState(Boolean(order.payment_collected));
   const [showQrModal, setShowQrModal] = useState(false);
   const [liveCoords, setLiveCoords] = useState<{
     lat: number;
@@ -55,6 +60,13 @@ export function ActiveDeliveryCard({
   const [trackingEvents, setTrackingEvents] = useState<OrderTrackingEvent[]>(
     order.tracking_events ?? []
   );
+
+  useEffect(() => {
+    setTrackingEvents(order.tracking_events ?? []);
+    if (order.otp_verified) setLocalOtpVerified(true);
+    if (order.payment_collected) setLocalPaid(true);
+    if (order.order_code && !orderIdInput) setOrderIdInput(order.order_code);
+  }, [order.tracking_events, order.otp_verified, order.payment_collected, order.order_code, orderIdInput]);
 
   // Live GPS tracking ping every 15 seconds while active order is running
   useEffect(() => {
@@ -100,30 +112,36 @@ export function ActiveDeliveryCard({
   const isPickedUp =
     order.delivery_status === "picked_up" ||
     order.delivery_status === "out_for_delivery";
-
-  const hasOtpRequirement = Boolean(order.delivery_otp && order.delivery_otp.trim());
+  const isOutForDelivery = order.delivery_status === "out_for_delivery";
+  const isOtpVerified = localOtpVerified || Boolean(order.otp_verified);
+  const isPaymentCollected = localPaid || Boolean(order.payment_collected);
 
   const runAction = async (
-    action: "pickup" | "out_for_delivery" | "deliver",
-    otp?: string
+    action: "pickup" | "out_for_delivery" | "verify_otp" | "collect_payment" | "deliver",
+    extra?: { otp?: string; orderCode?: string }
   ) => {
     setBusyAction(action);
     setOtpError(null);
+    setQrError(null);
     try {
       const res = await authFetch("/api/deliveries", {
         method: "PATCH",
         body: JSON.stringify({
           orderId: order.id,
           action,
-          otp,
+          otp: extra?.otp,
+          orderCode: extra?.orderCode,
           lat: liveCoords?.lat,
           lng: liveCoords?.lng,
+          paymentMethod: "upi_qr",
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         if (data.code === "INVALID_OTP") {
-          setOtpError(t.invalidOtp);
+          setOtpError(data.error || t.invalidOtp);
+        } else if (data.code === "ORDER_ID_MISMATCH") {
+          setQrError(data.error || "Order ID mismatch");
         } else {
           showToast({
             title: t.appName,
@@ -134,11 +152,28 @@ export function ActiveDeliveryCard({
         return;
       }
 
+      if (action === "verify_otp") {
+        setLocalOtpVerified(true);
+        showToast({
+          title: t.appName,
+          body: "OTP Verified ✓ — आता Order ID टाकून QR जनरेट करा.",
+          type: "info",
+        });
+      }
+      if (action === "collect_payment") {
+        setLocalPaid(true);
+        showToast({
+          title: t.appName,
+          body: `${order.order_code || ""} • QR पेमेंट पूर्ण ✓ आता Mark Delivered दाबा.`,
+          type: "info",
+        });
+      }
+
       if (action === "deliver") {
         onUpdated(null);
         showToast({
           title: t.appName,
-          body: `${order.order_code || ""} • ₹${order.delivery_fee ?? 40} ✓`,
+          body: `${order.order_code || ""} • ₹${order.delivery_fee ?? 20} ✓`,
           type: "info",
         });
       } else {
@@ -156,6 +191,39 @@ export function ActiveDeliveryCard({
       });
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleGenerateInlineQr = async () => {
+    setQrError(null);
+    const entered = orderIdInput.trim().toUpperCase();
+    const expected = String(order.order_code || "").trim().toUpperCase();
+    if (!entered) {
+      setQrError("कृपया Order ID प्रविष्ट करा.");
+      return;
+    }
+    if (expected && entered !== expected) {
+      setQrError(`Order ID जुळत नाही (${expected} टाका).`);
+      return;
+    }
+    try {
+      const QRCode = (await import("qrcode")).default;
+      const targetUpi = partner?.upi_id?.trim() || "mekisan.delivery@okaxis";
+      const amt = Math.max(1, Number(order.total_amount ?? 0));
+      const payee = partner?.full_name || "MeKisan Delivery Partner";
+      const upiUri = `upi://pay?pa=${encodeURIComponent(targetUpi)}&pn=${encodeURIComponent(
+        payee
+      )}&am=${amt.toFixed(2)}&cu=INR&tn=${encodeURIComponent(
+        `MeKisan Order ${entered}`
+      )}&tr=${encodeURIComponent(entered)}`;
+      const url = await QRCode.toDataURL(upiUri, {
+        width: 240,
+        margin: 2,
+        color: { dark: "#14532D", light: "#FFFFFF" },
+      });
+      setQrUrl(url);
+    } catch {
+      setQrError("Could not generate QR code");
     }
   };
 
@@ -482,13 +550,14 @@ export function ActiveDeliveryCard({
           )}
 
           {isPickedUp && (
-            <div className="mt-3 space-y-2.5 pt-2.5 border-t border-emerald-200/70 dark:border-emerald-800/60">
+            <div className="mt-3 space-y-3 pt-3 border-t border-emerald-200/70 dark:border-emerald-800/60">
+              {/* Step 2A: Mark Out for Delivery */}
               {order.delivery_status === "picked_up" && (
                 <button
                   type="button"
                   disabled={busyAction !== null}
                   onClick={() => runAction("out_for_delivery")}
-                  className="w-full py-2.5 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 text-xs font-extrabold flex items-center justify-center gap-2"
+                  className="w-full py-3 rounded-2xl bg-[#FDD835] text-emerald-950 text-xs font-black flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
                 >
                   {busyAction === "out_for_delivery" ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -499,48 +568,128 @@ export function ActiveDeliveryCard({
                 </button>
               )}
 
-              {hasOtpRequirement ? (
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
-                    {t.enterOtp}
-                  </label>
-                  <div className="relative">
-                    <KeyRound className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      placeholder={t.otpPlaceholder}
-                      value={otpInput}
-                      onChange={(e) => setOtpInput(e.target.value.trim())}
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-[#102016] text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                    />
-                  </div>
-                  {otpError && (
-                    <p className="text-[11px] text-red-600 font-semibold mt-1">
-                      {otpError}
-                    </p>
+              {/* Step 2B: Strict Out for Delivery -> OTP Verify -> Order ID + QR -> Mark Delivered */}
+              {isOutForDelivery && (
+                <div className="space-y-3">
+                  {/* Step B1: OTP Verification */}
+                  {!isOtpVerified ? (
+                    <div className="rounded-2xl bg-white dark:bg-[#102016] border-2 border-emerald-400/70 p-3 space-y-2.5">
+                      <p className="text-[11px] font-black text-emerald-800 dark:text-[#FDD835]">
+                        पायरी १: शेतकऱ्याकडील 4-अंकी Delivery OTP टाका
+                      </p>
+                      <div className="relative">
+                        <KeyRound className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          placeholder="4-digit Buyer OTP"
+                          value={otpInput}
+                          onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                          className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-slate-50 dark:bg-[#0a160f] text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        />
+                      </div>
+                      {otpError && (
+                        <p className="text-[11px] text-red-600 font-bold">{otpError}</p>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busyAction !== null || otpInput.length < 4}
+                        onClick={() => runAction("verify_otp", { otp: otpInput })}
+                        className="w-full py-2.5 rounded-xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 disabled:opacity-50"
+                      >
+                        {busyAction === "verify_otp" ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <KeyRound className="w-4 h-4 text-[#FDD835]" />
+                        )}
+                        <span>Verify OTP & Unlock Payment ✓</span>
+                      </button>
+                    </div>
+                  ) : !isPaymentCollected ? (
+                    /* Step B2: Payment Section (Order ID + Generate QR + Payment Success) */
+                    <div className="rounded-2xl bg-white dark:bg-[#102016] border-2 border-[#FDD835] p-3.5 space-y-2.5 shadow-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-black text-emerald-900 dark:text-[#FDD835]">
+                          पायरी २: Order ID व QR पेमेंट घ्या (OTP Verified ✓)
+                        </span>
+                        <span className="text-xs font-black text-emerald-700 dark:text-emerald-300">
+                          ₹{order.total_amount ?? 0}
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={orderIdInput}
+                          onChange={(e) => setOrderIdInput(e.target.value.toUpperCase())}
+                          placeholder={`Enter Order ID (${order.order_code || "ORD-..."})`}
+                          className="flex-1 px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono font-bold uppercase"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleGenerateInlineQr()}
+                          className="px-3 py-2 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black flex items-center gap-1 shrink-0"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Generate QR</span>
+                        </button>
+                      </div>
+                      {qrError && (
+                        <p className="text-[11px] text-red-600 font-bold">{qrError}</p>
+                      )}
+                      {qrUrl && (
+                        <div className="flex flex-col items-center gap-2 rounded-2xl bg-slate-50 dark:bg-[#0a160f] p-3 border border-emerald-200 dark:border-emerald-800">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={qrUrl}
+                            alt="UPI Payment QR"
+                            className="w-44 h-44 rounded-xl bg-white p-1.5 shadow"
+                          />
+                          <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 text-center">
+                            शेतकऱ्याला हा QR स्कॅन करून ₹{order.total_amount ?? 0} भरण्यास सांगा
+                          </p>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              runAction("collect_payment", { orderCode: orderIdInput })
+                            }
+                            className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow disabled:opacity-60"
+                          >
+                            {busyAction === "collect_payment" ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="w-4 h-4" />
+                            )}
+                            <span>QR Payment Success ✓</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    /* Step B3: Final Mark Delivered ONLY after OTP + QR Payment Success */
+                    <div className="space-y-2">
+                      <div className="rounded-xl bg-emerald-100 dark:bg-emerald-950/60 px-3 py-2 text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center justify-between">
+                        <span>OTP Verified ✓ • QR Payment Success ✓</span>
+                        <span>₹{order.total_amount ?? 0}</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => runAction("deliver")}
+                        className="w-full py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg disabled:opacity-60"
+                      >
+                        {busyAction === "deliver" ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4 text-[#FDD835]" />
+                        )}
+                        <span>{t.markDelivered}</span>
+                      </button>
+                    </div>
                   )}
                 </div>
-              ) : (
-                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium text-center">
-                  {t.oneTapHint}
-                </p>
               )}
-
-              <button
-                type="button"
-                disabled={busyAction !== null || (hasOtpRequirement && !otpInput)}
-                onClick={() => runAction("deliver", otpInput)}
-                className="w-full py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg disabled:opacity-60"
-              >
-                {busyAction === "deliver" ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 text-[#FDD835]" />
-                )}
-                <span>{t.markDelivered}</span>
-              </button>
             </div>
           )}
         </div>

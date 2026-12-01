@@ -33,7 +33,7 @@ export default function RadarHomePage() {
     seenOrderIdsRef,
   } = useApp();
 
-  const [activeOrder, setActiveOrder] = useState<DeliveryOrder | null>(null);
+  const [activeOrders, setActiveOrders] = useState<DeliveryOrder[]>([]);
   const [availableOrders, setAvailableOrders] = useState<DeliveryOrder[]>([]);
   const [incomingAlertOrder, setIncomingAlertOrder] =
     useState<DeliveryOrder | null>(null);
@@ -44,6 +44,8 @@ export default function RadarHomePage() {
   const [isPreviewAlert, setIsPreviewAlert] = useState(false);
   const initialLoadDoneRef = useRef(false);
   const rejectedOrderIdsRef = useRef<Set<string>>(new Set());
+
+  const activeOrder = activeOrders[0] ?? null;
 
   const fetchRadar = useCallback(
     async (silent = false) => {
@@ -56,11 +58,15 @@ export default function RadarHomePage() {
         if (!res.ok) return;
         const data = await res.json();
 
-        const nextActive = (data.activeOrder as DeliveryOrder | null) ?? null;
+        const nextActiveList = Array.isArray(data.activeOrders)
+          ? (data.activeOrders as DeliveryOrder[])
+          : data.activeOrder
+          ? [data.activeOrder as DeliveryOrder]
+          : [];
         const nextAvail = (data.availableOrders as DeliveryOrder[]) ?? [];
         const nextStats = data.todayStats ?? { deliveries: 0, earnings: 0 };
 
-        setActiveOrder(nextActive);
+        setActiveOrders(nextActiveList);
         setAvailableOrders(nextAvail);
         setTodayStats(nextStats);
 
@@ -104,8 +110,10 @@ export default function RadarHomePage() {
     if (!partner) return;
 
     const pollInterval = setInterval(() => {
-      void fetchRadar(true);
-    }, 6000);
+      if (document.visibilityState === "visible") {
+        void fetchRadar(true);
+      }
+    }, 4000);
 
     const supabase = getSupabaseBrowserClient();
     const channel = supabase
@@ -116,16 +124,15 @@ export default function RadarHomePage() {
           event: "*",
           schema: "public",
           table: "orders",
-          filter: "delivery_mode=eq.delivery",
         },
         (payload) => {
           const record = (payload.new || {}) as {
             id?: string;
             order_code?: string | null;
+            delivery_mode?: string;
           };
-          if (record.order_code?.toUpperCase().startsWith("ENQ-")) {
-            return;
-          }
+          if (record.order_code?.toUpperCase().startsWith("ENQ-")) return;
+          if (record.delivery_mode && record.delivery_mode !== "delivery") return;
           void fetchRadar(true);
         }
       )
@@ -162,7 +169,9 @@ export default function RadarHomePage() {
         return;
       }
 
-      setActiveOrder(data.order ?? null);
+      if (data.order) {
+        setActiveOrders((prev) => [data.order as DeliveryOrder, ...prev.filter((x) => x.id !== data.order.id)]);
+      }
       setIncomingAlertOrder(null);
       setAvailableOrders((prev) => prev.filter((o) => o.id !== orderId));
     } finally {
@@ -222,11 +231,17 @@ export default function RadarHomePage() {
     };
   }, [availableOrders, notifyNewOrder, partner]);
 
-  const handleRejectOrder = (orderId: string) => {
+  const handleRejectOrder = async (orderId: string) => {
     rejectedOrderIdsRef.current.add(orderId);
     setIncomingAlertOrder(null);
     setIsPreviewAlert(false);
     setAvailableOrders((prev) => prev.filter((o) => o.id !== orderId));
+    try {
+      await authFetch("/api/deliveries", {
+        method: "PATCH",
+        body: JSON.stringify({ orderId, action: "decline" }),
+      });
+    } catch {}
     showToast({
       title: t.appName,
       body: t.orderRejectedToast,
@@ -237,7 +252,7 @@ export default function RadarHomePage() {
   return (
     <MobileShell>
       {/* Full Incoming Order Alert Modal with Direction Map & Big Accept/Reject Slider */}
-      {incomingAlertOrder && !activeOrder && (
+      {incomingAlertOrder && (
         <IncomingOrderAlertModal
           order={incomingAlertOrder}
           isPreview={isPreviewAlert}
@@ -330,26 +345,35 @@ export default function RadarHomePage() {
           <BuyerQrPaymentCard
             initialOrder={activeOrder}
             onPaymentCollected={(updated) => {
-              if (activeOrder && updated.id === activeOrder.id) {
-                setActiveOrder(updated);
-              }
+              setActiveOrders((prev) =>
+                prev.map((o) => (o.id === updated.id ? updated : o))
+              );
             }}
             onClose={() => setShowQuickQr(false)}
           />
         )}
       </section>
 
-      {/* Active Delivery Workflow */}
-      {activeOrder && (
-        <ActiveDeliveryCard
-          order={activeOrder}
-          onUpdated={(updated) => {
-            setActiveOrder(updated);
-            if (!updated) {
-              void fetchRadar(true);
-            }
-          }}
-        />
+      {/* Separate Active Delivery Workflows (One independent card per order) */}
+      {activeOrders.length > 0 && (
+        <div className="space-y-4">
+          {activeOrders.map((ord) => (
+            <ActiveDeliveryCard
+              key={ord.id}
+              order={ord}
+              onUpdated={(updated) => {
+                if (!updated) {
+                  setActiveOrders((prev) => prev.filter((x) => x.id !== ord.id));
+                  void fetchRadar(true);
+                } else {
+                  setActiveOrders((prev) =>
+                    prev.map((x) => (x.id === updated.id ? updated : x))
+                  );
+                }
+              }}
+            />
+          ))}
+        </div>
       )}
 
       {/* Available Nearby Orders Feed */}
@@ -428,10 +452,17 @@ export default function RadarHomePage() {
                       {order.order_code || order.id.slice(0, 8)}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold">
-                      {order.distance_km !== null
+                      {order.distance_meters !== null && order.distance_meters !== undefined && order.distance_meters < 1000
+                        ? `${order.distance_meters} m`
+                        : order.distance_km !== null
                         ? `${order.distance_km} ${t.kmAway}`
                         : t.distanceUnknown}
                     </span>
+                    {order.search_radius_m ? (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200 text-[10px] font-extrabold">
+                        Ring ≤{order.search_radius_m >= 1000 ? `${order.search_radius_m / 1000}km` : `${order.search_radius_m}m`}
+                      </span>
+                    ) : null}
                   </div>
 
                   <div className="text-right shrink-0">
@@ -480,7 +511,7 @@ export default function RadarHomePage() {
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={claimingId !== null || Boolean(activeOrder)}
+                    disabled={claimingId !== null}
                     onClick={() => {
                       setIsPreviewAlert(false);
                       setIncomingAlertOrder(order);
@@ -491,7 +522,7 @@ export default function RadarHomePage() {
                   </button>
                   <button
                     type="button"
-                    disabled={claimingId !== null || Boolean(activeOrder)}
+                    disabled={claimingId !== null}
                     onClick={() => handleAcceptOrder(order.id)}
                     className="py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-md hover:opacity-95 disabled:opacity-50"
                   >
@@ -499,11 +530,7 @@ export default function RadarHomePage() {
                       <Loader2 className="w-4 h-4 animate-spin" />
                     )}
                     <span>
-                      {claimingId === order.id
-                        ? t.accepting
-                        : activeOrder
-                        ? t.activeOrderExists
-                        : t.acceptDelivery}
+                      {claimingId === order.id ? t.accepting : t.acceptDelivery}
                     </span>
                   </button>
                 </div>

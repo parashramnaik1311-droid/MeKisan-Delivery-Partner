@@ -160,6 +160,7 @@ export function BuyerQrPaymentCard({
         method: "PATCH",
         body: JSON.stringify({
           orderId: matchedOrder.id,
+          orderCode: orderCode.trim().toUpperCase(),
           action: "collect_payment",
           paymentMethod: "upi_qr",
           paymentReference: `QR-${(matchedOrder.order_code || orderCode).toUpperCase()}`,

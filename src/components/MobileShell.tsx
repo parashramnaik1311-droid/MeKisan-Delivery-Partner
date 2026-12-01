@@ -12,6 +12,7 @@ import {
   Database,
   IndianRupee,
   Loader2,
+  MapPin,
   Moon,
   Power,
   Radio,
@@ -22,6 +23,7 @@ import {
 import { useApp } from "./AppProvider";
 import { AuthScreen } from "./AuthScreen";
 import { OnboardingForm } from "./OnboardingForm";
+import LaunchSplash from "./LaunchSplash";
 import type { Lang } from "@/lib/types";
 
 export function MobileShell({ children }: { children: React.ReactNode }) {
@@ -50,6 +52,9 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     toggleNotificationsEnabled,
     markAlertsRead,
     sendTestNotification,
+    needsDailyGps,
+    updatingGps,
+    updateDailyGps,
   } = useApp();
 
   const [bellOpen, setBellOpen] = useState(false);
@@ -57,14 +62,13 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
   if (authLoading) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center mk-gradient text-white gap-4">
-        <div className="w-20 h-20 rounded-[24px] bg-white p-2 flex items-center justify-center shadow-2xl">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/images/mk-delivery-logo.png"
-            alt="MK Delivery Partner"
-            className="w-full h-full object-contain"
-          />
-        </div>
+        <LaunchSplash />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/brand/kisan-logo-v3.png"
+          alt="Me-Kisan OS"
+          className="w-24 h-24 object-contain drop-shadow-2xl"
+        />
         <Loader2 className="w-6 h-6 animate-spin text-[#FDD835]" />
       </div>
     );
@@ -136,24 +140,23 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[var(--background)] flex justify-center">
+      <LaunchSplash />
       <div className="w-full max-w-md min-h-screen flex flex-col relative pb-24">
         {/* Top Brand Bar */}
         <header className="sticky top-0 z-30 mk-gradient text-white px-4 pt-3.5 pb-4 rounded-b-[24px] shadow-lg">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-white p-1 flex items-center justify-center shrink-0 shadow-md">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/mk-delivery-logo.png"
-                  alt="MK Delivery Partner"
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand/kisan-logo-v3.png"
+                alt="Me-Kisan OS"
+                className="w-11 h-11 object-contain shrink-0 drop-shadow"
+              />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-extrabold text-sm truncate">{t.appName}</span>
                   <span className="px-1.5 py-0.5 rounded-full bg-[#FDD835] text-emerald-950 text-[9px] font-black uppercase tracking-wide shrink-0">
-                    PRO
+                    PARTNER
                   </span>
                 </div>
                 <p className="text-[11px] text-emerald-100/90 truncate">
@@ -267,6 +270,25 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
               <span>{partner.is_online ? t.online : t.offline}</span>
             </button>
           </div>
+          {/* Daily Mandatory GPS Check Banner */}
+          {needsDailyGps && (
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl bg-[#FDD835] px-3 py-2 text-emerald-950 shadow">
+              <div className="flex items-center gap-2 min-w-0">
+                <MapPin className="w-4 h-4 shrink-0" />
+                <p className="text-[11px] font-extrabold leading-tight">
+                  आजचे लाइव्ह GPS लोकेशन अपडेट करा (100m–1km ऑर्डरसाठी आवश्यक)
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={updatingGps}
+                onClick={() => void updateDailyGps()}
+                className="shrink-0 rounded-full bg-emerald-950 px-3 py-1 text-[10.5px] font-black text-white disabled:opacity-60"
+              >
+                {updatingGps ? "..." : "Update GPS"}
+              </button>
+            </div>
+          )}
         </header>
 
         {/* Bell Notification Drawer */}

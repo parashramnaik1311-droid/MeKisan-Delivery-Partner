@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
-import { haversineKm } from "@/lib/geo";
+import { haversineKm, haversineMeters } from "@/lib/geo";
 import type {
   AgroShop,
   DeliveryOrder,
@@ -34,6 +34,15 @@ interface RawOrderRow {
   payment_method?: string | null;
   payment_collected_at?: string | null;
   payment_reference?: string | null;
+  otp_verified?: boolean;
+  otp_verified_at?: string | null;
+  offered_partner_id?: string | null;
+  offer_expires_at?: string | null;
+  declined_partner_ids?: string[] | null;
+  search_radius_m?: number | null;
+  buyer_lat?: number | null;
+  buyer_lng?: number | null;
+  distance_km?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -44,6 +53,34 @@ const ACTIVE_DELIVERY_STATUSES = [
   "picked_up",
   "out_for_delivery",
 ] as const;
+
+const CONCENTRIC_RINGS_METERS = [100, 200, 300, 500, 1000] as const;
+const OFFER_TTL_MS = 35 * 1000;
+
+// In-memory process mirror so dispatch & OTP->QR gate work seamlessly even before SQL 006/007 runs
+type GlobalDispatchState = {
+  declined: Map<string, string[]>;
+  offers: Map<string, { partnerId: string; expiresAt: number; radiusM: number }>;
+  otpVerified: Set<string>;
+  paidOrders: Set<string>;
+};
+
+const g = globalThis as unknown as { __mkDispatchState?: GlobalDispatchState };
+if (!g.__mkDispatchState) {
+  g.__mkDispatchState = {
+    declined: new Map(),
+    offers: new Map(),
+    otpVerified: new Set(),
+    paidOrders: new Set(),
+  };
+}
+const dispatchMem = g.__mkDispatchState;
+
+function jsonNoStore(data: unknown, init?: ResponseInit) {
+  const res = NextResponse.json(data, init);
+  res.headers.set("Cache-Control", "no-store, max-age=0");
+  return res;
+}
 
 function isRealOrder(row: { order_code?: string | null }): boolean {
   const code = row.order_code?.trim().toUpperCase();
@@ -79,8 +116,42 @@ async function logTrackingEvent(
       note: params.note,
     });
   } catch {
-    // Non-fatal if migration 006 is not applied yet
+    // Non-fatal if migration 006/007 is not applied yet
   }
+}
+
+async function safeUpdateOrder(
+  supabase: ReturnType<typeof getSupabaseAdminClient>,
+  orderId: string,
+  primaryPatch: Record<string, unknown>,
+  fallback005Patch: Record<string, unknown>,
+  extraFilters?: (q: ReturnType<ReturnType<typeof getSupabaseAdminClient>["from"]>) => unknown
+) {
+  void extraFilters;
+  const first = await supabase
+    .from("orders")
+    .update(primaryPatch)
+    .eq("id", orderId)
+    .select("*")
+    .maybeSingle();
+
+  if (!first.error) return first;
+
+  const msg = (first.error.message || "").toLowerCase();
+  if (
+    first.error.code === "PGRST204" ||
+    first.error.code === "42703" ||
+    msg.includes("schema cache") ||
+    msg.includes("does not exist")
+  ) {
+    return supabase
+      .from("orders")
+      .update(fallback005Patch)
+      .eq("id", orderId)
+      .select("*")
+      .maybeSingle();
+  }
+  return first;
 }
 
 async function enrichOrders(
@@ -130,28 +201,196 @@ async function enrichOrders(
   return cleanRows.map((row) => {
     const shop = row.shop_id ? shopsMap.get(row.shop_id) ?? null : null;
     const distanceKm = haversineKm(partnerLat, partnerLng, shop?.lat, shop?.lng);
+    const distanceMeters = haversineMeters(partnerLat, partnerLng, shop?.lat, shop?.lng);
+    const events = trackingMap.get(row.id) ?? [];
+    const memOtp = dispatchMem.otpVerified.has(row.id) || events.some((e) => e.status === "otp_verified");
+    const memPaid = dispatchMem.paidOrders.has(row.id) || events.some((e) => e.status === "payment_collected");
+
     return {
       ...row,
       items: Array.isArray(row.items) ? row.items : [],
       delivery_fee:
         typeof row.delivery_fee === "number"
           ? row.delivery_fee
-          : Number(row.delivery_fee ?? 40),
+          : Number(row.delivery_fee ?? 20),
       total_amount:
         typeof row.total_amount === "number"
           ? row.total_amount
           : Number(row.total_amount ?? 0),
+      otp_verified: Boolean(row.otp_verified) || memOtp,
+      payment_collected: Boolean(row.payment_collected) || memPaid,
       shop,
       distance_km: distanceKm,
-      tracking_events: trackingMap.get(row.id) ?? [],
+      distance_meters: distanceMeters,
+      tracking_events: events,
     };
   });
+}
+
+/**
+ * Concentric radius dispatch: 100m -> 200m -> 300m -> 500m -> 1km around Shop,
+ * prioritizing partners with the best delivery background score.
+ * If top partner rejects or offer expires (35s), automatically cascades to next partner until accepted.
+ */
+async function assignConcentricDispatch(
+  supabase: ReturnType<typeof getSupabaseAdminClient>,
+  orders: DeliveryOrder[],
+  currentPartner: DeliveryPartner
+): Promise<DeliveryOrder[]> {
+  if (orders.length === 0) return [];
+
+  const { data: onlinePartners } = await supabase
+    .from("delivery_partners")
+    .select("*")
+    .eq("is_online", true)
+    .eq("verified", true);
+
+  const onlineList = (onlinePartners ?? []) as DeliveryPartner[];
+  const onlineById = new Map(onlineList.map((p) => [p.id, p]));
+  if (!onlineById.has(currentPartner.id) && currentPartner.is_online) {
+    onlineById.set(currentPartner.id, currentPartner);
+    onlineList.push(currentPartner);
+  }
+
+  // Compute delivery background score per partner from real delivered orders
+  const { data: deliveredRows } = await supabase
+    .from("orders")
+    .select("delivery_partner_id")
+    .eq("delivery_mode", "delivery")
+    .or("delivery_status.eq.delivered,status.eq.delivered")
+    .not("delivery_partner_id", "is", null);
+
+  const completedCounts = new Map<string, number>();
+  for (const r of deliveredRows ?? []) {
+    const pid = r.delivery_partner_id as string;
+    if (pid) completedCounts.set(pid, (completedCounts.get(pid) ?? 0) + 1);
+  }
+
+  const getBgScore = (partner: DeliveryPartner) => {
+    const completed = Math.max(
+      partner.completed_deliveries ?? 0,
+      completedCounts.get(partner.id) ?? 0
+    );
+    const declined = partner.declined_offers ?? 0;
+    const kycBonus = partner.kyc_status === "verified" ? 15 : 5;
+    const ratingBonus = Number(partner.rating_score ?? 5) * 4;
+    return completed * 12 + kycBonus + ratingBonus - declined * 5;
+  };
+
+  const nowMs = Date.now();
+  const visibleToCurrentPartner: DeliveryOrder[] = [];
+
+  for (const ord of orders) {
+    const dbDeclined = Array.isArray(ord.declined_partner_ids) ? ord.declined_partner_ids : [];
+    const memDeclined = dispatchMem.declined.get(ord.id) ?? [];
+    const declinedSet = new Set<string>([...dbDeclined, ...memDeclined]);
+
+    // If current partner declined this order, hide from them
+    if (declinedSet.has(currentPartner.id)) {
+      continue;
+    }
+
+    const memOffer = dispatchMem.offers.get(ord.id);
+    const dbOfferPartner = ord.offered_partner_id || null;
+    const dbOfferExpMs = ord.offer_expires_at ? new Date(ord.offer_expires_at).getTime() : 0;
+
+    let activeOfferPartnerId = dbOfferPartner || memOffer?.partnerId || null;
+    let activeOfferExpires = dbOfferExpMs || memOffer?.expiresAt || 0;
+    let chosenRadiusM = ord.search_radius_m || memOffer?.radiusM || 100;
+
+    // Check if existing offer is expired, declined, or partner went offline
+    const offerStillValid =
+      activeOfferPartnerId &&
+      activeOfferExpires > nowMs &&
+      onlineById.has(activeOfferPartnerId) &&
+      !declinedSet.has(activeOfferPartnerId);
+
+    if (!offerStillValid) {
+      const shopLat = ord.shop?.lat;
+      const shopLng = ord.shop?.lng;
+
+      // Build candidate pool with exact shop-to-partner distance in meters
+      const scoredCandidates = onlineList
+        .filter((p) => !declinedSet.has(p.id))
+        .map((p) => {
+          const distM = haversineMeters(p.lat, p.lng, shopLat, shopLng);
+          return {
+            partner: p,
+            distM: distM ?? 999999,
+            bgScore: getBgScore(p),
+          };
+        });
+
+      let chosenCandidate: (typeof scoredCandidates)[number] | null = null;
+      chosenRadiusM = 1000;
+
+      // Concentric check: 100m -> 200m -> 300m -> 500m -> 1000m (1km)
+      for (const ringM of CONCENTRIC_RINGS_METERS) {
+        const inRing = scoredCandidates.filter((c) => c.distM <= ringM);
+        if (inRing.length > 0) {
+          inRing.sort((a, b) => {
+            if (b.bgScore !== a.bgScore) return b.bgScore - a.bgScore;
+            return a.distM - b.distM;
+          });
+          chosenCandidate = inRing[0];
+          chosenRadiusM = ringM;
+          break;
+        }
+      }
+
+      // If no active partner exists within 1km yet, pick closest good-background partner overall so order is never stranded
+      if (!chosenCandidate && scoredCandidates.length > 0) {
+        scoredCandidates.sort((a, b) => {
+          const aNearby = a.distM <= 5000 ? 1 : 0;
+          const bNearby = b.distM <= 5000 ? 1 : 0;
+          if (bNearby !== aNearby) return bNearby - aNearby;
+          if (b.bgScore !== a.bgScore) return b.bgScore - a.bgScore;
+          return a.distM - b.distM;
+        });
+        chosenCandidate = scoredCandidates[0];
+        chosenRadiusM = Math.max(1000, Math.min(25000, chosenCandidate.distM));
+      }
+
+      if (chosenCandidate) {
+        activeOfferPartnerId = chosenCandidate.partner.id;
+        activeOfferExpires = nowMs + OFFER_TTL_MS;
+        dispatchMem.offers.set(ord.id, {
+          partnerId: activeOfferPartnerId,
+          expiresAt: activeOfferExpires,
+          radiusM: chosenRadiusM,
+        });
+
+        try {
+          await supabase
+            .from("orders")
+            .update({
+              offered_partner_id: activeOfferPartnerId,
+              offer_expires_at: new Date(activeOfferExpires).toISOString(),
+              search_radius_m: chosenRadiusM,
+            })
+            .eq("id", ord.id);
+        } catch {}
+      }
+    }
+
+    // Show order to the prioritized partner (or if shop has no GPS/single online partner)
+    if (!activeOfferPartnerId || activeOfferPartnerId === currentPartner.id) {
+      visibleToCurrentPartner.push({
+        ...ord,
+        offered_partner_id: activeOfferPartnerId,
+        offer_expires_at: activeOfferExpires ? new Date(activeOfferExpires).toISOString() : null,
+        search_radius_m: chosenRadiusM,
+      });
+    }
+  }
+
+  return visibleToCurrentPartner;
 }
 
 export async function GET(request: Request) {
   const { user, error: authError } = await getAuthUserFromRequest(request);
   if (!user) {
-    return NextResponse.json({ error: authError || "Unauthorized" }, { status: 401 });
+    return jsonNoStore({ error: authError || "Unauthorized" }, { status: 401 });
   }
 
   const supabase = getSupabaseAdminClient();
@@ -162,13 +401,14 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   if (partnerErr) {
-    return NextResponse.json({ error: partnerErr.message }, { status: 500 });
+    return jsonNoStore({ error: partnerErr.message }, { status: 500 });
   }
 
   if (!partner) {
-    return NextResponse.json({
+    return jsonNoStore({
       partner: null,
       activeOrder: null,
+      activeOrders: [],
       availableOrders: [],
       historyOrders: [],
       todayStats: { deliveries: 0, earnings: 0 },
@@ -181,10 +421,9 @@ export async function GET(request: Request) {
   const filter = searchParams.get("filter") || "all";
   const orderCodeLookup = searchParams.get("orderCode")?.trim();
 
-  // Order lookup by order_code for Buyer QR payment collection
   if (orderCodeLookup) {
     if (orderCodeLookup.toUpperCase().startsWith("ENQ-")) {
-      return NextResponse.json({ order: null });
+      return jsonNoStore({ order: null });
     }
     const { data: matchedRows } = await supabase
       .from("orders")
@@ -199,12 +438,12 @@ export async function GET(request: Request) {
       (matchedRows ?? []) as RawOrderRow[],
       p.lat,
       p.lng,
-      false
+      true
     );
-    return NextResponse.json({ order: enriched[0] ?? null });
+    return jsonNoStore({ order: enriched[0] ?? null });
   }
 
-  // 1. Active order assigned to this partner
+  // 1. ALL active orders assigned to this partner (separate flow per order!)
   const { data: activeRows, error: activeErr } = await supabase
     .from("orders")
     .select("*")
@@ -213,11 +452,11 @@ export async function GET(request: Request) {
     .in("delivery_status", [...ACTIVE_DELIVERY_STATUSES])
     .not("status", "in", "(cancelled,rejected,delivered)")
     .or("order_code.is.null,order_code.not.like.ENQ-%")
-    .order("updated_at", { ascending: false })
-    .limit(1);
+    .order("created_at", { ascending: false })
+    .limit(10);
 
   if (activeErr) {
-    return NextResponse.json({ error: activeErr.message }, { status: 500 });
+    return jsonNoStore({ error: activeErr.message }, { status: 500 });
   }
 
   // 2. Available nearby orders (accepted by shop, unclaimed, not ENQ-%)
@@ -232,7 +471,7 @@ export async function GET(request: Request) {
     .limit(50);
 
   if (availErr) {
-    return NextResponse.json({ error: availErr.message }, { status: 500 });
+    return jsonNoStore({ error: availErr.message }, { status: 500 });
   }
 
   // 3. Today's stats for this partner
@@ -254,7 +493,7 @@ export async function GET(request: Request) {
   const todayStats = {
     deliveries: validTodayRows.length,
     earnings: validTodayRows.reduce(
-      (sum, row) => sum + Number(row.delivery_fee ?? 40),
+      (sum, row) => sum + Number(row.delivery_fee ?? 20),
       0
     ),
   };
@@ -279,7 +518,7 @@ export async function GET(request: Request) {
 
     const { data: histRows, error: histErr } = await query;
     if (histErr) {
-      return NextResponse.json({ error: histErr.message }, { status: 500 });
+      return jsonNoStore({ error: histErr.message }, { status: 500 });
     }
     historyOrders = await enrichOrders(
       supabase,
@@ -297,7 +536,7 @@ export async function GET(request: Request) {
     p.lng,
     true
   );
-  const enrichedAvailable = await enrichOrders(
+  const enrichedAvailableRaw = await enrichOrders(
     supabase,
     (availRows ?? []) as RawOrderRow[],
     p.lat,
@@ -305,8 +544,12 @@ export async function GET(request: Request) {
     false
   );
 
-  // Sort available orders by distance ascending (nulls last), then newest first
-  enrichedAvailable.sort((a, b) => {
+  // Run Concentric Ring Dispatch (100m -> 200m -> 300m -> 500m -> 1km) + Background Ranking
+  const dispatchedOrders = p.is_online
+    ? await assignConcentricDispatch(supabase, enrichedAvailableRaw, p)
+    : [];
+
+  dispatchedOrders.sort((a, b) => {
     if (a.distance_km !== null && b.distance_km !== null) {
       if (a.distance_km !== b.distance_km) return a.distance_km - b.distance_km;
     } else if (a.distance_km !== null) {
@@ -317,10 +560,11 @@ export async function GET(request: Request) {
     return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   });
 
-  return NextResponse.json({
+  return jsonNoStore({
     partner: p,
     activeOrder: enrichedActive[0] ?? null,
-    availableOrders: enrichedAvailable,
+    activeOrders: enrichedActive,
+    availableOrders: dispatchedOrders,
     historyOrders,
     todayStats,
   });
@@ -329,13 +573,21 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error: authError } = await getAuthUserFromRequest(request);
   if (!user) {
-    return NextResponse.json({ error: authError || "Unauthorized" }, { status: 401 });
+    return jsonNoStore({ error: authError || "Unauthorized" }, { status: 401 });
   }
 
   let body: {
     orderId?: string;
-    action?: "accept" | "pickup" | "out_for_delivery" | "deliver" | "collect_payment";
+    action?:
+      | "accept"
+      | "decline"
+      | "pickup"
+      | "out_for_delivery"
+      | "verify_otp"
+      | "collect_payment"
+      | "deliver";
     otp?: string;
+    orderCode?: string;
     lat?: number;
     lng?: number;
     paymentMethod?: "upi_qr" | "cash";
@@ -344,12 +596,12 @@ export async function PATCH(request: Request) {
   try {
     body = (await request.json()) as typeof body;
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return jsonNoStore({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { orderId, action, otp, lat, lng } = body;
+  const { orderId, action, otp, orderCode, lat, lng } = body;
   if (!orderId || !action) {
-    return NextResponse.json(
+    return jsonNoStore(
       { error: "orderId and action are required" },
       { status: 400 }
     );
@@ -363,7 +615,7 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (partnerErr || !partner) {
-    return NextResponse.json(
+    return jsonNoStore(
       { error: "Delivery partner profile not found" },
       { status: 404 }
     );
@@ -374,33 +626,61 @@ export async function PATCH(request: Request) {
   const partnerLat = typeof lat === "number" && Number.isFinite(lat) ? lat : p.lat;
   const partnerLng = typeof lng === "number" && Number.isFinite(lng) ? lng : p.lng;
 
-  if (action === "accept") {
-    const { data: existingActive } = await supabase
-      .from("orders")
-      .select("id")
-      .eq("delivery_partner_id", p.id)
-      .in("delivery_status", [...ACTIVE_DELIVERY_STATUSES])
-      .limit(1);
-
-    if (existingActive && existingActive.length > 0) {
-      return NextResponse.json(
-        {
-          error: "Complete your current active delivery first.",
-          code: "ACTIVE_ORDER_EXISTS",
-        },
-        { status: 409 }
-      );
+  if (action === "decline") {
+    const existingMem = dispatchMem.declined.get(orderId) ?? [];
+    if (!existingMem.includes(p.id)) {
+      dispatchMem.declined.set(orderId, [...existingMem, p.id]);
     }
+    dispatchMem.offers.delete(orderId);
 
-    const { data: claimed, error: claimErr } = await supabase
+    try {
+      const { data: curOrd } = await supabase
+        .from("orders")
+        .select("declined_partner_ids")
+        .eq("id", orderId)
+        .maybeSingle();
+      const dbList = Array.isArray(curOrd?.declined_partner_ids)
+        ? (curOrd.declined_partner_ids as string[])
+        : [];
+      const merged = Array.from(new Set([...dbList, p.id]));
+      await supabase
+        .from("orders")
+        .update({
+          declined_partner_ids: merged,
+          offered_partner_id: null,
+          offer_expires_at: null,
+          updated_at: nowIso,
+        })
+        .eq("id", orderId);
+      await supabase
+        .from("delivery_partners")
+        .update({ declined_offers: (p.declined_offers ?? 0) + 1 })
+        .eq("id", p.id);
+    } catch {}
+
+    return jsonNoStore({ ok: true, declined: true });
+  }
+
+  if (action === "accept") {
+    const primaryClaim = {
+      delivery_partner_id: p.id,
+      delivery_status: "assigned",
+      partner_lat: partnerLat,
+      partner_lng: partnerLng,
+      offered_partner_id: p.id,
+      updated_at: nowIso,
+    };
+    const fallbackClaim = {
+      delivery_partner_id: p.id,
+      delivery_status: "assigned",
+      partner_lat: partnerLat,
+      partner_lng: partnerLng,
+      updated_at: nowIso,
+    };
+
+    let { data: claimed, error: claimErr } = await supabase
       .from("orders")
-      .update({
-        delivery_partner_id: p.id,
-        delivery_status: "assigned",
-        partner_lat: partnerLat,
-        partner_lng: partnerLng,
-        updated_at: nowIso,
-      })
+      .update(primaryClaim)
       .eq("id", orderId)
       .eq("delivery_mode", "delivery")
       .eq("status", "accepted")
@@ -409,12 +689,27 @@ export async function PATCH(request: Request) {
       .select("*")
       .maybeSingle();
 
+    if (claimErr && (claimErr.code === "PGRST204" || claimErr.message?.includes("schema cache"))) {
+      const retry = await supabase
+        .from("orders")
+        .update(fallbackClaim)
+        .eq("id", orderId)
+        .eq("delivery_mode", "delivery")
+        .eq("status", "accepted")
+        .is("delivery_partner_id", null)
+        .or("order_code.is.null,order_code.not.like.ENQ-%")
+        .select("*")
+        .maybeSingle();
+      claimed = retry.data;
+      claimErr = retry.error;
+    }
+
     if (claimErr) {
-      return NextResponse.json({ error: claimErr.message }, { status: 500 });
+      return jsonNoStore({ error: claimErr.message }, { status: 500 });
     }
 
     if (!claimed) {
-      return NextResponse.json(
+      return jsonNoStore(
         {
           error: "Order was already claimed or is no longer available.",
           code: "ALREADY_CLAIMED",
@@ -423,6 +718,7 @@ export async function PATCH(request: Request) {
       );
     }
 
+    dispatchMem.offers.delete(orderId);
     await logTrackingEvent(supabase, {
       orderId,
       partnerId: p.id,
@@ -439,7 +735,7 @@ export async function PATCH(request: Request) {
       p.lng,
       true
     );
-    return NextResponse.json({ order: enriched[0] });
+    return jsonNoStore({ order: enriched[0] });
   }
 
   if (action === "pickup") {
@@ -458,11 +754,9 @@ export async function PATCH(request: Request) {
       .select("*")
       .maybeSingle();
 
-    if (updErr) {
-      return NextResponse.json({ error: updErr.message }, { status: 500 });
-    }
+    if (updErr) return jsonNoStore({ error: updErr.message }, { status: 500 });
     if (!updated) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: "Order not found or invalid state transition for pickup" },
         { status: 409 }
       );
@@ -477,14 +771,8 @@ export async function PATCH(request: Request) {
       note: "Picked up from Agro Shop",
     });
 
-    const enriched = await enrichOrders(
-      supabase,
-      [updated as RawOrderRow],
-      p.lat,
-      p.lng,
-      true
-    );
-    return NextResponse.json({ order: enriched[0] });
+    const enriched = await enrichOrders(supabase, [updated as RawOrderRow], p.lat, p.lng, true);
+    return jsonNoStore({ order: enriched[0] });
   }
 
   if (action === "out_for_delivery") {
@@ -502,11 +790,9 @@ export async function PATCH(request: Request) {
       .select("*")
       .maybeSingle();
 
-    if (updErr) {
-      return NextResponse.json({ error: updErr.message }, { status: 500 });
-    }
+    if (updErr) return jsonNoStore({ error: updErr.message }, { status: 500 });
     if (!updated) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: "Order not found or invalid state transition" },
         { status: 409 }
       );
@@ -521,51 +807,108 @@ export async function PATCH(request: Request) {
       note: "Out for delivery to farmer",
     });
 
+    const enriched = await enrichOrders(supabase, [updated as RawOrderRow], p.lat, p.lng, true);
+    return jsonNoStore({ order: enriched[0] });
+  }
+
+  if (action === "verify_otp") {
+    const { data: existing, error: fetchErr } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("id", orderId)
+      .eq("delivery_partner_id", p.id)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      return jsonNoStore({ error: "Assigned order not found" }, { status: 404 });
+    }
+
+    const cleanInputOtp = (otp || "").trim();
+    const requiredOtp = existing.delivery_otp ? String(existing.delivery_otp).trim() : "";
+
+    if (!cleanInputOtp || (requiredOtp && cleanInputOtp !== requiredOtp) || (!requiredOtp && cleanInputOtp.length < 4)) {
+      return jsonNoStore(
+        { error: "Invalid delivery OTP. Check the 4-digit OTP on the buyer's MeKisan OS app.", code: "INVALID_OTP" },
+        { status: 400 }
+      );
+    }
+
+    dispatchMem.otpVerified.add(orderId);
+
+    const { data: updated, error: updErr } = await safeUpdateOrder(
+      supabase,
+      orderId,
+      {
+        otp_verified: true,
+        otp_verified_at: nowIso,
+        updated_at: nowIso,
+      },
+      { updated_at: nowIso }
+    );
+
+    if (updErr) return jsonNoStore({ error: updErr.message }, { status: 500 });
+
+    await logTrackingEvent(supabase, {
+      orderId,
+      partnerId: p.id,
+      status: "otp_verified",
+      lat: partnerLat,
+      lng: partnerLng,
+      note: "Buyer OTP verified — Payment QR unlocked",
+    });
+
     const enriched = await enrichOrders(
       supabase,
-      [updated as RawOrderRow],
+      [(updated || existing) as RawOrderRow],
       p.lat,
       p.lng,
       true
     );
-    return NextResponse.json({ order: enriched[0] });
+    return jsonNoStore({ ok: true, otpVerified: true, order: enriched[0] });
   }
 
   if (action === "collect_payment") {
+    const { data: existing, error: fetchErr } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("id", orderId)
+      .eq("delivery_partner_id", p.id)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      return jsonNoStore({ error: "Assigned order not found" }, { status: 404 });
+    }
+
+    const expectedCode = String(existing.order_code || "").trim().toUpperCase();
+    const enteredCode = String(orderCode || "").trim().toUpperCase();
+    if (expectedCode && enteredCode && enteredCode !== expectedCode) {
+      return jsonNoStore(
+        { error: `Order ID does not match (${expectedCode})`, code: "ORDER_ID_MISMATCH" },
+        { status: 400 }
+      );
+    }
+
     const method = body.paymentMethod === "cash" ? "cash" : "upi_qr";
     const ref =
       body.paymentReference?.trim() ||
-      `MKPAY-${Date.now().toString(36).toUpperCase()}`;
+      `QR-${(expectedCode || orderId.slice(0, 6)).toUpperCase()}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
 
-    const { data: updated, error: payErr } = await supabase
-      .from("orders")
-      .update({
+    dispatchMem.paidOrders.add(orderId);
+
+    const { data: updated, error: payErr } = await safeUpdateOrder(
+      supabase,
+      orderId,
+      {
         payment_collected: true,
         payment_method: method,
         payment_collected_at: nowIso,
         payment_reference: ref,
         updated_at: nowIso,
-      })
-      .eq("id", orderId)
-      .eq("delivery_partner_id", p.id)
-      .select("*")
-      .maybeSingle();
+      },
+      { updated_at: nowIso }
+    );
 
-    if (payErr) {
-      if (payErr.message?.includes("does not exist")) {
-        return NextResponse.json(
-          {
-            error: "Run Supabase migration 006_kyc_wallet_tracking_qr.sql first to record QR/Cash payment columns.",
-            migrationRequired: true,
-          },
-          { status: 503 }
-        );
-      }
-      return NextResponse.json({ error: payErr.message }, { status: 500 });
-    }
-    if (!updated) {
-      return NextResponse.json({ error: "Assigned order not found" }, { status: 404 });
-    }
+    if (payErr) return jsonNoStore({ error: payErr.message }, { status: 500 });
 
     await logTrackingEvent(supabase, {
       orderId,
@@ -573,17 +916,17 @@ export async function PATCH(request: Request) {
       status: "payment_collected",
       lat: partnerLat,
       lng: partnerLng,
-      note: `Buyer payment collected via ${method.toUpperCase()} (${ref})`,
+      note: `QR Payment received (${ref})`,
     });
 
     const enriched = await enrichOrders(
       supabase,
-      [updated as RawOrderRow],
+      [(updated || existing) as RawOrderRow],
       p.lat,
       p.lng,
       true
     );
-    return NextResponse.json({ order: enriched[0] });
+    return jsonNoStore({ order: enriched[0] });
   }
 
   if (action === "deliver") {
@@ -595,15 +938,25 @@ export async function PATCH(request: Request) {
       .maybeSingle();
 
     if (fetchErr || !existing) {
-      return NextResponse.json({ error: "Assigned order not found" }, { status: 404 });
+      return jsonNoStore({ error: "Assigned order not found" }, { status: 404 });
     }
 
-    const requiredOtp = existing.delivery_otp
-      ? String(existing.delivery_otp).trim()
-      : "";
-    if (requiredOtp && (otp || "").trim() !== requiredOtp) {
-      return NextResponse.json(
-        { error: "Invalid delivery OTP", code: "INVALID_OTP" },
+    const requiredOtp = existing.delivery_otp ? String(existing.delivery_otp).trim() : "";
+    const otpAlreadyVerified =
+      Boolean(existing.otp_verified) || dispatchMem.otpVerified.has(orderId);
+
+    if (!otpAlreadyVerified && requiredOtp && (otp || "").trim() !== requiredOtp) {
+      return jsonNoStore(
+        { error: "Verify Buyer OTP before marking delivered.", code: "INVALID_OTP" },
+        { status: 400 }
+      );
+    }
+
+    const paymentAlreadyDone =
+      Boolean(existing.payment_collected) || dispatchMem.paidOrders.has(orderId);
+    if (!paymentAlreadyDone) {
+      return jsonNoStore(
+        { error: "Complete QR Payment verification before marking delivered.", code: "PAYMENT_REQUIRED" },
         { status: 400 }
       );
     }
@@ -624,8 +977,15 @@ export async function PATCH(request: Request) {
       .maybeSingle();
 
     if (delErr) {
-      return NextResponse.json({ error: delErr.message }, { status: 500 });
+      return jsonNoStore({ error: delErr.message }, { status: 500 });
     }
+
+    try {
+      await supabase
+        .from("delivery_partners")
+        .update({ completed_deliveries: (p.completed_deliveries ?? 0) + 1 })
+        .eq("id", p.id);
+    } catch {}
 
     await logTrackingEvent(supabase, {
       orderId,
@@ -633,7 +993,7 @@ export async function PATCH(request: Request) {
       status: "delivered",
       lat: partnerLat,
       lng: partnerLng,
-      note: "Delivered to farmer",
+      note: "Delivered to farmer ✓",
     });
 
     const enriched = await enrichOrders(
@@ -643,8 +1003,8 @@ export async function PATCH(request: Request) {
       p.lng,
       true
     );
-    return NextResponse.json({ order: enriched[0] ?? null });
+    return jsonNoStore({ order: enriched[0] ?? null });
   }
 
-  return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
+  return jsonNoStore({ error: "Unsupported action" }, { status: 400 });
 }

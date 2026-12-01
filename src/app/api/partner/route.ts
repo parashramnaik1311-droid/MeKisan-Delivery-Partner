@@ -8,8 +8,44 @@ function isMissingSchemaError(message?: string | null): boolean {
   if (!message) return false;
   return (
     message.includes("delivery_partners") &&
+    !message.includes("column") &&
     (message.includes("does not exist") || message.includes("schema cache"))
   );
+}
+
+function isMissingColumnError(message?: string | null, code?: string | null): boolean {
+  if (code === "PGRST204" || code === "42703") return true;
+  if (!message) return false;
+  const low = message.toLowerCase();
+  return (
+    low.includes("could not find") ||
+    low.includes("schema cache") ||
+    (low.includes("column") && low.includes("does not exist"))
+  );
+}
+
+const BASE_005_KEYS = new Set([
+  "user_id",
+  "full_name",
+  "phone",
+  "vehicle_type",
+  "vehicle_number",
+  "village",
+  "district",
+  "lat",
+  "lng",
+  "is_online",
+  "verified",
+  "profile_photo",
+  "updated_at",
+]);
+
+function pickBase005Columns(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (BASE_005_KEYS.has(k)) out[k] = v;
+  }
+  return out;
 }
 
 export async function GET(request: Request) {
@@ -140,7 +176,7 @@ export async function POST(request: Request) {
       : ((user.user_metadata?.avatar_url as string | undefined) ?? null));
 
   const nowIso = new Date().toISOString();
-  const payload = {
+  const payload: Record<string, unknown> = {
     user_id: user.id,
     full_name: fullName,
     phone,
@@ -150,6 +186,7 @@ export async function POST(request: Request) {
     district,
     lat,
     lng,
+    ...(typeof lat === "number" && typeof lng === "number" ? { gps_updated_at: nowIso } : {}),
     profile_photo: profilePhoto,
     aadhaar_front_url: aadhaarFrontUrl,
     aadhaar_back_url: aadhaarBackUrl,
@@ -167,11 +204,24 @@ export async function POST(request: Request) {
   };
 
   const supabase = getSupabaseAdminClient();
-  const { data: partner, error } = await supabase
+  let { data: partner, error } = await supabase
     .from("delivery_partners")
     .upsert(payload, { onConflict: "user_id" })
     .select("*")
     .single();
+
+  let schemaWarning = false;
+  if (error && isMissingColumnError(error.message, error.code) && !isMissingSchemaError(error.message)) {
+    schemaWarning = true;
+    const basePayload = pickBase005Columns(payload);
+    const retry = await supabase
+      .from("delivery_partners")
+      .upsert(basePayload, { onConflict: "user_id" })
+      .select("*")
+      .single();
+    partner = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     if (isMissingSchemaError(error.message)) {
@@ -186,7 +236,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ partner }, { status: 201 });
+  return NextResponse.json({ partner, schemaWarning }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
@@ -251,10 +301,12 @@ export async function PATCH(request: Request) {
 
   if (typeof body.lat === "number" && Number.isFinite(body.lat)) {
     updates.lat = body.lat;
+    updates.gps_updated_at = updates.updated_at;
   }
 
   if (typeof body.lng === "number" && Number.isFinite(body.lng)) {
     updates.lng = body.lng;
+    updates.gps_updated_at = updates.updated_at;
   }
 
   if (typeof body.is_online === "boolean") {
@@ -294,12 +346,35 @@ export async function PATCH(request: Request) {
   }
 
   const supabase = getSupabaseAdminClient();
-  const { data: partner, error } = await supabase
+  let { data: partner, error } = await supabase
     .from("delivery_partners")
     .update(updates)
     .eq("user_id", user.id)
     .select("*")
     .maybeSingle();
+
+  let schemaWarning = false;
+  if (error && isMissingColumnError(error.message, error.code)) {
+    const baseUpdates = pickBase005Columns(updates);
+    if (Object.keys(baseUpdates).length <= 1 && (body.bank_account_holder || body.aadhaar_front_url)) {
+      return NextResponse.json(
+        {
+          error: "Please run supabase/migrations/007_zomato_dispatch.sql in Supabase SQL Editor to save bank & KYC fields.",
+          migrationRequired: true,
+        },
+        { status: 503 }
+      );
+    }
+    schemaWarning = true;
+    const retry = await supabase
+      .from("delivery_partners")
+      .update(baseUpdates)
+      .eq("user_id", user.id)
+      .select("*")
+      .maybeSingle();
+    partner = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -320,5 +395,5 @@ export async function PATCH(request: Request) {
       .in("delivery_status", ["assigned", "picked_up", "out_for_delivery"]);
   }
 
-  return NextResponse.json({ partner });
+  return NextResponse.json({ partner, schemaWarning });
 }

@@ -43,6 +43,10 @@ export interface DeliveryPartner {
   upi_id?: string | null;
   accepted_terms?: boolean;
   accepted_terms_at?: string | null;
+  gps_updated_at?: string | null;
+  completed_deliveries?: number;
+  declined_offers?: number;
+  rating_score?: number;
   created_at: string;
   updated_at: string;
 }
@@ -111,6 +115,15 @@ export interface DeliveryOrder {
   payment_method?: string | null;
   payment_collected_at?: string | null;
   payment_reference?: string | null;
+  otp_verified?: boolean;
+  otp_verified_at?: string | null;
+  offered_partner_id?: string | null;
+  offer_expires_at?: string | null;
+  declined_partner_ids?: string[] | null;
+  search_radius_m?: number | null;
+  distance_meters?: number | null;
+  buyer_lat?: number | null;
+  buyer_lng?: number | null;
   created_at: string;
   updated_at: string;
   shop: AgroShop | null;

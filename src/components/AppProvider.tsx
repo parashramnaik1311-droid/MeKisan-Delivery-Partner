@@ -69,6 +69,14 @@ interface AppContextValue {
   canInstallPwa: boolean;
   isStandalone: boolean;
   installPwa: () => Promise<boolean>;
+  needsDailyGps: boolean;
+  updatingGps: boolean;
+  updateDailyGps: () => Promise<boolean>;
+}
+
+function getTodayIstDateKey(): string {
+  const istMs = Date.now() + 5.5 * 60 * 60 * 1000;
+  return new Date(istMs).toISOString().slice(0, 10);
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -91,6 +99,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
+  const [updatingGps, setUpdatingGps] = useState(false);
+  const [gpsDateKey, setGpsDateKey] = useState<string | null>(null);
 
   const seenOrderIdsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -458,6 +468,78 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(interval);
   }, [partner?.is_online, session?.user, authFetch]);
 
+  const updateDailyGps = useCallback(async (): Promise<boolean> => {
+    if (!partner || !session?.user || typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      return false;
+    }
+    setUpdatingGps(true);
+    try {
+      const coords = await new Promise<{ lat: number; lng: number } | null>((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+          () => resolve(null),
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+        );
+      });
+      if (!coords) {
+        showToast({
+          title: t.appName,
+          body: "कृपया फोनमधील GPS / Location चालू करा.",
+          type: "error",
+        });
+        return false;
+      }
+      const res = await authFetch("/api/partner", {
+        method: "PATCH",
+        body: JSON.stringify({ lat: coords.lat, lng: coords.lng }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.partner) setPartner(json.partner);
+        const todayKey = getTodayIstDateKey();
+        setGpsDateKey(todayKey);
+        try {
+          localStorage.setItem(`mekisan_gps_date_${partner.id}`, todayKey);
+        } catch {}
+        showToast({
+          title: t.appName,
+          body: "आजचे लाइव्ह GPS लोकेशन अपडेट झाले ✓",
+          type: "info",
+        });
+        return true;
+      }
+      return false;
+    } finally {
+      setUpdatingGps(false);
+    }
+  }, [authFetch, partner, session?.user, showToast, t.appName]);
+
+  useEffect(() => {
+    if (!partner?.id) return;
+    try {
+      const saved = localStorage.getItem(`mekisan_gps_date_${partner.id}`);
+      if (saved) {
+        setGpsDateKey(saved);
+        return;
+      }
+    } catch {}
+    if (partner.gps_updated_at) {
+      const istStr = new Date(new Date(partner.gps_updated_at).getTime() + 5.5 * 3600000)
+        .toISOString()
+        .slice(0, 10);
+      setGpsDateKey(istStr);
+    } else {
+      setGpsDateKey(null);
+    }
+  }, [partner?.id, partner?.gps_updated_at]);
+
+  const needsDailyGps = Boolean(
+    partner &&
+      (typeof partner.lat !== "number" ||
+        typeof partner.lng !== "number" ||
+        gpsDateKey !== getTodayIstDateKey())
+  );
+
   // Global Zomato-style Realtime Order Radar across ALL Partner App tabs when Online
   useEffect(() => {
     if (!partner?.is_online || !session?.user) return;
@@ -487,16 +569,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           event: "*",
           schema: "public",
           table: "orders",
-          filter: "delivery_mode=eq.delivery",
         },
         (payload) => {
           const rec = (payload.new || {}) as {
             id?: string;
             order_code?: string | null;
+            delivery_mode?: string;
             status?: string;
             delivery_partner_id?: string | null;
           };
           if (rec.order_code?.toUpperCase().startsWith("ENQ-")) return;
+          if (rec.delivery_mode && rec.delivery_mode !== "delivery") return;
           if (rec.status === "accepted" && !rec.delivery_partner_id) {
             void checkIncomingOrders();
           }
@@ -508,7 +591,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === "visible") {
         void checkIncomingOrders();
       }
-    }, 8000);
+    }, 5000);
 
     return () => {
       clearInterval(poll);
@@ -619,6 +702,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       canInstallPwa: Boolean(deferredPrompt),
       isStandalone,
       installPwa,
+      needsDailyGps,
+      updatingGps,
+      updateDailyGps,
     }),
     [
       lang,
@@ -651,6 +737,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deferredPrompt,
       isStandalone,
       installPwa,
+      needsDailyGps,
+      updatingGps,
+      updateDailyGps,
     ]
   );
 

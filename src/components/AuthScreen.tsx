@@ -45,17 +45,15 @@ export function AuthScreen() {
         {/* Top bar with language switcher */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-12 h-12 rounded-2xl bg-white border border-emerald-100 p-1 flex items-center justify-center shadow-md">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/images/mk-delivery-logo.png"
-                alt="MK Delivery Partner"
-                className="w-full h-full object-contain"
-              />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/brand/kisan-logo-v3.png"
+              alt="Me-Kisan OS"
+              className="w-12 h-12 object-contain shrink-0"
+            />
             <div>
               <p className="font-bold text-sm text-emerald-950 dark:text-emerald-100 leading-tight">
-                MK Delivery
+                MeKisan Delivery
               </p>
               <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FDD835] text-emerald-950">
                 {t.partnerTag}
