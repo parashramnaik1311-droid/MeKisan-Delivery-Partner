@@ -104,7 +104,9 @@ export async function GET(request: Request) {
   let totalEarnings = 0;
 
   const breakdown: EarningsBreakdownItem[] = realOrders.map((row) => {
-    const fee = Number(row.delivery_fee ?? 40);
+    const rawFee = Number(row.delivery_fee ?? 20);
+    const companyFee = Math.round(rawFee * 0.25);
+    const fee = Math.max(0, rawFee - companyFee);
     const ts = new Date(row.delivered_at || row.updated_at).getTime();
 
     totalEarnings += fee;

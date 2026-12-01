@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  Banknote,
   CheckCircle2,
   KeyRound,
   Loader2,
@@ -13,6 +14,8 @@ import {
   QrCode,
   Radio,
   Truck,
+  X,
+  XCircle,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { BuyerQrPaymentCard } from "./BuyerQrPaymentCard";
@@ -26,6 +29,15 @@ function formatItemLabel(item: OrderItem): string {
   const unit = item.unit ? ` ${item.unit}` : "";
   return `${name} × ${qty}${unit}`;
 }
+
+const PARTNER_CANCEL_REASONS = [
+  "ग्राहकाने ऑर्डर घेण्यास नकार दिला (Customer refused)",
+  "ग्राहकाचा फोन लागत नाही / बंद आहे",
+  "ग्राहकाचा पत्ता चुकीचा / सापडत नाही",
+  "ग्राहकाने रोख (Cash) किंवा QR पेमेंट करण्यास नकार दिला",
+  "वाहन बिघाड / वैयक्तिक अडचण",
+  "इतर कारण (खाली लिहा)",
+];
 
 export function ActiveDeliveryCard({
   order,
@@ -44,6 +56,10 @@ export function ActiveDeliveryCard({
   const [qrError, setQrError] = useState<string | null>(null);
   const [localPaid, setLocalPaid] = useState(Boolean(order.payment_collected));
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelChoice, setCancelChoice] = useState(PARTNER_CANCEL_REASONS[0]);
+  const [cancelCustom, setCancelCustom] = useState("");
+  const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [liveCoords, setLiveCoords] = useState<{
     lat: number;
     lng: number;
@@ -117,12 +133,24 @@ export function ActiveDeliveryCard({
   const isPaymentCollected = localPaid || Boolean(order.payment_collected);
 
   const runAction = async (
-    action: "pickup" | "out_for_delivery" | "verify_otp" | "collect_payment" | "deliver",
-    extra?: { otp?: string; orderCode?: string }
-  ) => {
+    action:
+      | "pickup"
+      | "out_for_delivery"
+      | "verify_otp"
+      | "collect_payment"
+      | "deliver"
+      | "cancel",
+    extra?: {
+      otp?: string;
+      orderCode?: string;
+      paymentMethod?: "upi_qr" | "cash";
+      cancelReason?: string;
+    }
+  ): Promise<boolean> => {
     setBusyAction(action);
     setOtpError(null);
     setQrError(null);
+    setCancelErr(null);
     try {
       const res = await authFetch("/api/deliveries", {
         method: "PATCH",
@@ -131,9 +159,10 @@ export function ActiveDeliveryCard({
           action,
           otp: extra?.otp,
           orderCode: extra?.orderCode,
+          cancelReason: extra?.cancelReason,
           lat: liveCoords?.lat,
           lng: liveCoords?.lng,
-          paymentMethod: "upi_qr",
+          paymentMethod: extra?.paymentMethod ?? "upi_qr",
         }),
       });
       const data = await res.json();
@@ -142,6 +171,8 @@ export function ActiveDeliveryCard({
           setOtpError(data.error || t.invalidOtp);
         } else if (data.code === "ORDER_ID_MISMATCH") {
           setQrError(data.error || "Order ID mismatch");
+        } else if (data.code === "REASON_REQUIRED") {
+          setCancelErr(data.error || "रद्द करण्याचे कारण आवश्यक आहे.");
         } else {
           showToast({
             title: t.appName,
@@ -149,14 +180,16 @@ export function ActiveDeliveryCard({
             type: "error",
           });
         }
-        return;
+        return false;
       }
 
       if (action === "verify_otp") {
         setLocalOtpVerified(true);
         showToast({
           title: t.appName,
-          body: "OTP Verified ✓ — आता Order ID टाकून QR जनरेट करा.",
+          body: order.payment_collected
+            ? "OTP Verified ✓ — ऑर्डर आधीच पेड आहे, आता Mark Delivered दाबा."
+            : "OTP Verified ✓ — आता Cash Received किंवा QR पेमेंट घ्या.",
           type: "info",
         });
       }
@@ -164,17 +197,26 @@ export function ActiveDeliveryCard({
         setLocalPaid(true);
         showToast({
           title: t.appName,
-          body: `${order.order_code || ""} • QR पेमेंट पूर्ण ✓ आता Mark Delivered दाबा.`,
+          body:
+            extra?.paymentMethod === "cash"
+              ? `${order.order_code || ""} • Cash Received ✓ आता Mark Delivered दाबा.`
+              : `${order.order_code || ""} • QR पेमेंट पूर्ण ✓ आता Mark Delivered दाबा.`,
           type: "info",
         });
       }
 
-      if (action === "deliver") {
+      if (action === "deliver" || action === "cancel") {
         onUpdated(null);
+        const earned =
+          order.partner_earning ??
+          Math.max(0, (order.delivery_fee ?? 20) - Math.round((order.delivery_fee ?? 20) * 0.25));
         showToast({
           title: t.appName,
-          body: `${order.order_code || ""} • ₹${order.delivery_fee ?? 20} ✓`,
-          type: "info",
+          body:
+            action === "cancel"
+              ? `${order.order_code || ""} • ऑर्डर रद्द केली`
+              : `${order.order_code || ""} • कमाई +₹${earned} ✓`,
+          type: action === "cancel" ? "error" : "info",
         });
       } else {
         const nextOrder = (data.order as DeliveryOrder | null) ?? null;
@@ -183,14 +225,30 @@ export function ActiveDeliveryCard({
         }
         onUpdated(nextOrder);
       }
+      return true;
     } catch {
       showToast({
         title: t.appName,
         body: "Network error. Please retry.",
         type: "error",
       });
+      return false;
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleConfirmPartnerCancel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const isOther = cancelChoice === PARTNER_CANCEL_REASONS[PARTNER_CANCEL_REASONS.length - 1];
+    const reason = (isOther ? cancelCustom : cancelChoice).trim();
+    if (reason.length < 3) {
+      setCancelErr("कृपया ऑर्डर रद्द करण्याचे स्पष्ट कारण लिहा.");
+      return;
+    }
+    const ok = await runAction("cancel", { cancelReason: reason });
+    if (ok) {
+      setShowCancelModal(false);
     }
   };
 
@@ -292,9 +350,16 @@ export function ActiveDeliveryCard({
             </span>
           )}
         </div>
-        <span className="px-2.5 py-0.5 rounded-full bg-[#FDD835] text-emerald-950 text-xs font-black">
-          +₹{order.delivery_fee ?? 40}
-        </span>
+        <div className="flex flex-col items-end">
+          <span className="px-2.5 py-0.5 rounded-full bg-[#FDD835] text-emerald-950 text-xs font-black">
+            +₹
+            {order.partner_earning ??
+              Math.max(0, (order.delivery_fee ?? 20) - Math.round((order.delivery_fee ?? 20) * 0.25))}
+          </span>
+          <span className="text-[9.5px] font-bold text-white/85 mt-0.5">
+            Fee ₹{order.delivery_fee ?? 20} (75% Partner)
+          </span>
+        </div>
       </div>
 
       <div className="p-4 space-y-4">
@@ -607,16 +672,41 @@ export function ActiveDeliveryCard({
                       </button>
                     </div>
                   ) : !isPaymentCollected ? (
-                    /* Step B2: Payment Section (Order ID + Generate QR + Payment Success) */
-                    <div className="rounded-2xl bg-white dark:bg-[#102016] border-2 border-[#FDD835] p-3.5 space-y-2.5 shadow-sm">
+                    /* Step B2: COD Payment Section — Cash Received OR UPI QR Payment */
+                    <div className="rounded-2xl bg-white dark:bg-[#102016] border-2 border-[#FDD835] p-3.5 space-y-3 shadow-sm">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-black text-emerald-900 dark:text-[#FDD835]">
-                          पायरी २: Order ID व QR पेमेंट घ्या (OTP Verified ✓)
+                          पायरी २: COD पेमेंट घ्या (Cash किंवा UPI QR)
                         </span>
                         <span className="text-xs font-black text-emerald-700 dark:text-emerald-300">
                           ₹{order.total_amount ?? 0}
                         </span>
                       </div>
+
+                      {/* Cash Received option (for Cash on Delivery buyers) */}
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() =>
+                          runAction("collect_payment", {
+                            paymentMethod: "cash",
+                            orderCode: order.order_code || orderIdInput,
+                          })
+                        }
+                        className="w-full py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow disabled:opacity-60"
+                      >
+                        {busyAction === "collect_payment" ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Banknote className="w-4 h-4 text-[#FDD835]" />
+                        )}
+                        <span>Cash Received ₹{order.total_amount ?? 0} ✓</span>
+                      </button>
+
+                      <div className="relative flex items-center justify-center text-[10px] font-bold text-slate-400">
+                        <span className="bg-white dark:bg-[#102016] px-2">किंवा QR ने पेमेंट घ्या</span>
+                      </div>
+
                       <div className="flex gap-2">
                         <input
                           type="text"
@@ -652,7 +742,10 @@ export function ActiveDeliveryCard({
                             type="button"
                             disabled={busyAction !== null}
                             onClick={() =>
-                              runAction("collect_payment", { orderCode: orderIdInput })
+                              runAction("collect_payment", {
+                                paymentMethod: "upi_qr",
+                                orderCode: orderIdInput,
+                              })
                             }
                             className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow disabled:opacity-60"
                           >
@@ -667,10 +760,15 @@ export function ActiveDeliveryCard({
                       )}
                     </div>
                   ) : (
-                    /* Step B3: Final Mark Delivered ONLY after OTP + QR Payment Success */
+                    /* Step B3: Final Mark Delivered ONLY after OTP + Payment Collected (Prepaid, Cash Received, or QR) */
                     <div className="space-y-2">
                       <div className="rounded-xl bg-emerald-100 dark:bg-emerald-950/60 px-3 py-2 text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center justify-between">
-                        <span>OTP Verified ✓ • QR Payment Success ✓</span>
+                        <span>
+                          OTP Verified ✓ •{" "}
+                          {order.payment_method === "cash"
+                            ? "Cash Received ✓"
+                            : "Online / QR Paid ✓"}
+                        </span>
                         <span>₹{order.total_amount ?? 0}</span>
                       </div>
                       <button
@@ -692,8 +790,100 @@ export function ActiveDeliveryCard({
               )}
             </div>
           )}
+
+          {/* Partner Cancel Order button (e.g., customer refused at location) */}
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => {
+              setCancelChoice(PARTNER_CANCEL_REASONS[0]);
+              setCancelCustom("");
+              setCancelErr(null);
+              setShowCancelModal(true);
+            }}
+            className="w-full mt-3 py-2 rounded-xl border border-rose-300 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-[11px] font-extrabold flex items-center justify-center gap-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50"
+          >
+            <XCircle className="w-3.5 h-3.5" />
+            <span>ऑर्डर रद्द करा (ग्राहक नकार / अडचण)</span>
+          </button>
         </div>
       </div>
+
+      {/* PARTNER MANDATORY CANCEL REASON MODAL */}
+      {showCancelModal && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-[2px] sm:items-center p-0 sm:p-4">
+          <form
+            onSubmit={handleConfirmPartnerCancel}
+            className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] bg-white dark:bg-[#102016] p-5 text-slate-900 dark:text-white shadow-2xl border border-rose-200 dark:border-rose-900/50 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-rose-700 dark:text-rose-300">
+                ऑर्डर रद्द करा • {order.order_code || ""}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCancelModal(false)}
+                className="rounded-full bg-slate-100 dark:bg-[#0a160f] p-1.5"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-300">
+              लोकेशनवर गेल्यानंतर ग्राहक ऑर्डर घेत नसल्यास कारण निवडणे अनिवार्य आहे:
+            </p>
+            <div className="space-y-2 text-xs">
+              {PARTNER_CANCEL_REASONS.map((reason) => (
+                <label
+                  key={reason}
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 font-bold ${
+                    cancelChoice === reason
+                      ? "border-rose-500 bg-rose-50 text-rose-900 dark:bg-rose-950/30 dark:text-rose-200"
+                      : "border-slate-200 dark:border-emerald-900/50 bg-slate-50 dark:bg-[#0a160f]"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="partner_cancel_reason"
+                    checked={cancelChoice === reason}
+                    onChange={() => {
+                      setCancelChoice(reason);
+                      setCancelErr(null);
+                    }}
+                    className="accent-rose-600"
+                  />
+                  <span>{reason}</span>
+                </label>
+              ))}
+              {cancelChoice === PARTNER_CANCEL_REASONS[PARTNER_CANCEL_REASONS.length - 1] && (
+                <textarea
+                  rows={2}
+                  value={cancelCustom}
+                  onChange={(e) => setCancelCustom(e.target.value)}
+                  placeholder="ऑर्डर रद्द करण्याचे कारण येथे लिहा..."
+                  className="w-full rounded-xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] px-3 py-2 text-xs font-semibold"
+                />
+              )}
+              {cancelErr && <p className="font-bold text-rose-600">{cancelErr}</p>}
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowCancelModal(false)}
+                  className="flex-1 rounded-xl border border-slate-200 dark:border-emerald-800 py-2.5 font-extrabold"
+                >
+                  मागे जा
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction === "cancel"}
+                  className="flex-1 rounded-xl bg-rose-600 py-2.5 font-extrabold text-white disabled:opacity-60"
+                >
+                  {busyAction === "cancel" ? "रद्द होत आहे..." : "Cancel Confirm करा"}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </section>
   );
 }

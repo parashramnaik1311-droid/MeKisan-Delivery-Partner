@@ -23,7 +23,11 @@ async function computeWalletMetrics(
 
   const totalEarnings = (deliveredOrders ?? [])
     .filter(isRealOrder)
-    .reduce((sum, row) => sum + Number(row.delivery_fee ?? 40), 0);
+    .reduce((sum, row) => {
+      const rawFee = Number(row.delivery_fee ?? 20);
+      const companyFee = Math.round(rawFee * 0.25);
+      return sum + Math.max(0, rawFee - companyFee);
+    }, 0);
 
   const { data: withdrawals, error: wdErr } = await supabase
     .from("partner_withdrawals")

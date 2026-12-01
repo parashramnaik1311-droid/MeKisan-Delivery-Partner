@@ -105,6 +105,10 @@ export interface DeliveryOrder {
   delivery_partner_id: string | null;
   delivery_status: DeliveryStatus | null;
   delivery_fee: number | null;
+  partner_earning?: number | null;
+  company_fee?: number | null;
+  cancel_reason?: string | null;
+  cancelled_by?: "buyer" | "seller" | "partner" | null;
   pickup_otp: string | null;
   delivery_otp: string | null;
   picked_up_at: string | null;

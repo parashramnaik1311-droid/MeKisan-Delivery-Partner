@@ -205,14 +205,17 @@ async function enrichOrders(
     const events = trackingMap.get(row.id) ?? [];
     const memOtp = dispatchMem.otpVerified.has(row.id) || events.some((e) => e.status === "otp_verified");
     const memPaid = dispatchMem.paidOrders.has(row.id) || events.some((e) => e.status === "payment_collected");
+    const rawFee =
+      typeof row.delivery_fee === "number" ? row.delivery_fee : Number(row.delivery_fee ?? 20);
+    const companyFee = Math.round(rawFee * 0.25);
+    const partnerEarning = Math.max(0, rawFee - companyFee);
 
     return {
       ...row,
       items: Array.isArray(row.items) ? row.items : [],
-      delivery_fee:
-        typeof row.delivery_fee === "number"
-          ? row.delivery_fee
-          : Number(row.delivery_fee ?? 20),
+      delivery_fee: rawFee,
+      company_fee: companyFee,
+      partner_earning: partnerEarning,
       total_amount:
         typeof row.total_amount === "number"
           ? row.total_amount
@@ -492,10 +495,10 @@ export async function GET(request: Request) {
 
   const todayStats = {
     deliveries: validTodayRows.length,
-    earnings: validTodayRows.reduce(
-      (sum, row) => sum + Number(row.delivery_fee ?? 20),
-      0
-    ),
+    earnings: validTodayRows.reduce((sum, row) => {
+      const rawFee = Number(row.delivery_fee ?? 20);
+      return sum + Math.max(0, rawFee - Math.round(rawFee * 0.25));
+    }, 0),
   };
 
   // 4. Optional history list
@@ -581,6 +584,7 @@ export async function PATCH(request: Request) {
     action?:
       | "accept"
       | "decline"
+      | "cancel"
       | "pickup"
       | "out_for_delivery"
       | "verify_otp"
@@ -588,6 +592,7 @@ export async function PATCH(request: Request) {
       | "deliver";
     otp?: string;
     orderCode?: string;
+    cancelReason?: string;
     lat?: number;
     lng?: number;
     paymentMethod?: "upi_qr" | "cash";
@@ -625,6 +630,65 @@ export async function PATCH(request: Request) {
   const nowIso = new Date().toISOString();
   const partnerLat = typeof lat === "number" && Number.isFinite(lat) ? lat : p.lat;
   const partnerLng = typeof lng === "number" && Number.isFinite(lng) ? lng : p.lng;
+
+  if (action === "cancel") {
+    const reason = String(body.cancelReason || "").trim();
+    if (!reason || reason.length < 3) {
+      return jsonNoStore(
+        { error: "Cancellation reason is mandatory.", code: "REASON_REQUIRED" },
+        { status: 400 }
+      );
+    }
+
+    const { data: existing } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("id", orderId)
+      .eq("delivery_partner_id", p.id)
+      .maybeSingle();
+
+    if (!existing) {
+      return jsonNoStore({ error: "Assigned order not found" }, { status: 404 });
+    }
+    if (existing.status === "delivered" || existing.delivery_status === "delivered") {
+      return jsonNoStore({ error: "Delivered order cannot be cancelled" }, { status: 409 });
+    }
+
+    const { data: cancelled, error: cancelErr } = await safeUpdateOrder(
+      supabase,
+      orderId,
+      {
+        status: "cancelled",
+        cancel_reason: reason,
+        cancelled_by: "partner",
+        cancelled_at: nowIso,
+        partner_lat: partnerLat,
+        partner_lng: partnerLng,
+        updated_at: nowIso,
+      },
+      {
+        status: "cancelled",
+        partner_lat: partnerLat,
+        partner_lng: partnerLng,
+        updated_at: nowIso,
+      }
+    );
+
+    if (cancelErr) {
+      return jsonNoStore({ error: cancelErr.message }, { status: 500 });
+    }
+
+    await logTrackingEvent(supabase, {
+      orderId,
+      partnerId: p.id,
+      status: "cancelled",
+      lat: partnerLat,
+      lng: partnerLng,
+      note: `Cancelled by partner (${p.full_name}): ${reason}`,
+    });
+
+    return jsonNoStore({ ok: true, order: cancelled });
+  }
 
   if (action === "decline") {
     const existingMem = dispatchMem.declined.get(orderId) ?? [];
