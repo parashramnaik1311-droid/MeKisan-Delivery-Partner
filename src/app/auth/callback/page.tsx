@@ -15,6 +15,21 @@ function AuthCallbackHandler() {
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
     const supabase = getSupabaseBrowserClient();
     const nextPath = searchParams.get("next") || "/";
+    const appTarget = searchParams.get("app");
+
+    if (appTarget === "buyer_seller") {
+      const frame = requestAnimationFrame(() => {
+        if (active) {
+          setErrorMsg(
+            "This sign-in started from the Buyer / Seller (MeKisan OS) app. Please return to MeKisan OS and ensure your Supabase Redirect URLs include both domains."
+          );
+        }
+      });
+      return () => {
+        active = false;
+        cancelAnimationFrame(frame);
+      };
+    }
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session && active) {

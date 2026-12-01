@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Globe, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { CheckCircle2, Globe, Loader2, Lock, Mail, ShieldCheck, Sparkles } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useApp } from "./AppProvider";
 import { LANG_LABELS } from "@/lib/i18n";
@@ -12,13 +12,18 @@ export function AuthScreen() {
   const { lang, setLang, t } = useApp();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
   const handleGoogleLogin = async () => {
     setLoading(true);
     setError(null);
+    setInfoMsg(null);
     try {
       const supabase = getSupabaseBrowserClient();
-      const redirectTo = `${window.location.origin}/auth/callback`;
+      const redirectTo = `${window.location.origin}/auth/callback?app=delivery_partner`;
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -35,6 +40,40 @@ export function AuthScreen() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : t.authError);
+      setLoading(false);
+    }
+  };
+
+  const handleEmailAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    setInfoMsg(null);
+    try {
+      const supabase = getSupabaseBrowserClient();
+      if (isSignUp) {
+        const { data, error: signUpErr } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            emailRedirectTo: `${window.location.origin}/auth/callback?app=delivery_partner`,
+            data: { app_role: "delivery_partner" },
+          },
+        });
+        if (signUpErr) throw signUpErr;
+        if (!data.session) {
+          setInfoMsg("Partner account created! Please verify your email or sign in.");
+        }
+      } else {
+        const { error: signInErr } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (signInErr) throw signInErr;
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.authError);
+    } finally {
       setLoading(false);
     }
   };
@@ -127,6 +166,11 @@ export function AuthScreen() {
               {error}
             </div>
           )}
+          {infoMsg && (
+            <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+              {infoMsg}
+            </div>
+          )}
 
           <button
             type="button"
@@ -163,6 +207,58 @@ export function AuthScreen() {
               </>
             )}
           </button>
+
+          <div className="relative flex items-center justify-center">
+            <span className="h-px w-full bg-slate-200 dark:bg-emerald-900/60" />
+            <span className="bg-white dark:bg-[#102016] px-3 text-[10px] font-extrabold uppercase text-slate-400">
+              OR
+            </span>
+            <span className="h-px w-full bg-slate-200 dark:bg-emerald-900/60" />
+          </div>
+
+          <form onSubmit={handleEmailAuth} className="space-y-2.5">
+            <div className="flex items-center gap-2 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] px-3 py-2.5">
+              <Mail className="w-4 h-4 text-emerald-600 shrink-0" />
+              <input
+                type="email"
+                required
+                placeholder="Partner Email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full bg-transparent text-xs font-semibold focus:outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-2 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] px-3 py-2.5">
+              <Lock className="w-4 h-4 text-emerald-600 shrink-0" />
+              <input
+                type="password"
+                required
+                minLength={6}
+                placeholder="Password (min 6 chars)"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full bg-transparent text-xs font-semibold focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-2.5 rounded-2xl mk-gradient text-white text-xs font-extrabold shadow-sm disabled:opacity-60"
+            >
+              {isSignUp ? "Create Delivery Partner Account" : "Sign In with Email"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsSignUp((v) => !v);
+                setError(null);
+                setInfoMsg(null);
+              }}
+              className="w-full text-center text-[11px] font-bold text-emerald-700 dark:text-emerald-300 underline"
+            >
+              {isSignUp ? "Already a partner? Sign In" : "New Partner? Sign Up with Email"}
+            </button>
+          </form>
 
           <p className="text-[11px] text-center text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
