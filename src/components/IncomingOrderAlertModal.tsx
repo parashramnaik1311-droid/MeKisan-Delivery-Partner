@@ -53,7 +53,13 @@ export function IncomingOrderAlertModal({
 
           <div className="flex items-center gap-2">
             <span className="px-3 py-1 rounded-full bg-[#FDD835] text-emerald-950 text-xs font-black">
-              +₹{order.delivery_fee ?? 40}
+              +₹
+              {order.partner_earning ??
+                Math.max(
+                  0,
+                  (order.delivery_fee ?? 20) -
+                    Math.round((order.delivery_fee ?? 20) * 0.25)
+                )}
             </span>
             <button
               type="button"
