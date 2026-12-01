@@ -49,13 +49,6 @@ interface RawOrderRow {
   updated_at: string;
 }
 
-const ACTIVE_DELIVERY_STATUSES = [
-  "ready_for_pickup",
-  "assigned",
-  "picked_up",
-  "out_for_delivery",
-] as const;
-
 const CONCENTRIC_RINGS_METERS = [100, 200, 300, 500, 1000] as const;
 const OFFER_TTL_MS = 35 * 1000;
 
@@ -170,14 +163,15 @@ async function enrichOrders(
 
   const shopsMap = new Map<string, AgroShop>();
   if (shopIds.length > 0) {
-    let { data: shops, error: shopErr } = await supabase
+    const firstShopsRes = await supabase
       .from("agro_shops")
       .select(
         "id, owner_user_id, shop_name, owner_name, phone, whatsapp, address, village, taluka, district, lat, lng, verified"
       )
       .in("id", shopIds);
 
-    if (shopErr || !shops) {
+    let shops = firstShopsRes.data;
+    if (firstShopsRes.error || !shops) {
       const retry = await supabase
         .from("agro_shops")
         .select("id, shop_name, owner_name, phone, address, village, district, lat, lng, verified")

@@ -74,16 +74,10 @@ export function ActiveDeliveryCard({
         }
       : null
   );
-  const [trackingEvents, setTrackingEvents] = useState<OrderTrackingEvent[]>(
-    order.tracking_events ?? []
-  );
-
-  useEffect(() => {
-    setTrackingEvents(order.tracking_events ?? []);
-    if (order.otp_verified) setLocalOtpVerified(true);
-    if (order.payment_collected) setLocalPaid(true);
-    if (order.order_code && !orderIdInput) setOrderIdInput(order.order_code);
-  }, [order.tracking_events, order.otp_verified, order.payment_collected, order.order_code, orderIdInput]);
+  const [trackingEventsOverride, setTrackingEvents] = useState<
+    OrderTrackingEvent[] | null
+  >(null);
+  const trackingEvents = trackingEventsOverride ?? order.tracking_events ?? [];
 
   // Live GPS tracking ping every 15 seconds while active order is running
   useEffect(() => {

@@ -63,13 +63,18 @@ export default function DeliveriesHistoryPage() {
   );
 
   useEffect(() => {
-    void loadOrders(false);
+    const frame = requestAnimationFrame(() => {
+      void loadOrders(false);
+    });
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
         void loadOrders(true);
       }
     }, 5000);
-    return () => clearInterval(interval);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearInterval(interval);
+    };
   }, [loadOrders]);
 
   const filterButtons: { id: FilterTab; label: string }[] = [

@@ -516,21 +516,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!partner?.id) return;
-    try {
-      const saved = localStorage.getItem(`mekisan_gps_date_${partner.id}`);
-      if (saved) {
-        setGpsDateKey(saved);
-        return;
+    const frame = requestAnimationFrame(() => {
+      try {
+        const saved = localStorage.getItem(`mekisan_gps_date_${partner.id}`);
+        if (saved) {
+          setGpsDateKey(saved);
+          return;
+        }
+      } catch {}
+      if (partner.gps_updated_at) {
+        const istStr = new Date(
+          new Date(partner.gps_updated_at).getTime() + 5.5 * 3600000
+        )
+          .toISOString()
+          .slice(0, 10);
+        setGpsDateKey(istStr);
+      } else {
+        setGpsDateKey(null);
       }
-    } catch {}
-    if (partner.gps_updated_at) {
-      const istStr = new Date(new Date(partner.gps_updated_at).getTime() + 5.5 * 3600000)
-        .toISOString()
-        .slice(0, 10);
-      setGpsDateKey(istStr);
-    } else {
-      setGpsDateKey(null);
-    }
+    });
+    return () => cancelAnimationFrame(frame);
   }, [partner?.id, partner?.gps_updated_at]);
 
   const needsDailyGps = Boolean(
