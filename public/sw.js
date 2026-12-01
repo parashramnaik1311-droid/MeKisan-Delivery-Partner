@@ -1,5 +1,9 @@
-const CACHE_NAME = "mekisan-delivery-v1";
-const STATIC_ASSETS = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE_NAME = "mekisan-delivery-v2";
+const STATIC_ASSETS = [
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/images/mk-delivery-logo.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -27,14 +31,36 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
+  if (request.mode === "navigate") return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/auth/") ||
+    url.pathname === "/manifest.json"
+  ) {
+    return;
+  }
 
-  event.respondWith(
-    fetch(request).catch(() => caches.match(request).then((res) => res || Response.error()))
-  );
+  if (
+    url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/images/")
+  ) {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request).then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(request, copy)).catch(() => {});
+            }
+            return res;
+          })
+      )
+    );
+  }
 });
 
 self.addEventListener("push", (event) => {

@@ -12,61 +12,58 @@ function AuthCallbackHandler() {
 
   useEffect(() => {
     let active = true;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const supabase = getSupabaseBrowserClient();
+    const nextPath = searchParams.get("next") || "/";
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session && active) {
+        if (fallbackTimer) clearTimeout(fallbackTimer);
+        router.replace(nextPath);
+      }
+    });
 
     async function completeAuth() {
       try {
-        const supabase = getSupabaseBrowserClient();
-        const errorParam = searchParams.get("error_description") || searchParams.get("error");
+        const errorParam =
+          searchParams.get("error_description") || searchParams.get("error");
         if (errorParam) {
           if (active) setErrorMsg(errorParam);
           return;
         }
 
-        const nextPath = searchParams.get("next") || "/";
-        const code = searchParams.get("code");
-
-        // Check if detectSessionInUrl already processed the callback
         const { data: initialData } = await supabase.auth.getSession();
-        if (initialData.session) {
+        if (initialData.session && active) {
           router.replace(nextPath);
           return;
         }
 
+        const code = searchParams.get("code");
         if (code) {
           const { error } = await supabase.auth.exchangeCodeForSession(code);
           if (error) {
-            // Re-check session in case a concurrent effect already exchanged it
             const { data: retryData } = await supabase.auth.getSession();
-            if (retryData.session) {
+            if (retryData.session && active) {
               router.replace(nextPath);
               return;
             }
             if (active) setErrorMsg(error.message);
             return;
           }
-          router.replace(nextPath);
+          if (active) router.replace(nextPath);
           return;
         }
 
-        // Wait briefly for implicit hash session or auth state event
-        const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-          if (session && active) {
-            router.replace(nextPath);
-          }
-        });
-
-        setTimeout(async () => {
+        fallbackTimer = setTimeout(async () => {
           const { data } = await supabase.auth.getSession();
           if (data.session && active) {
             router.replace(nextPath);
           } else if (active) {
-            setErrorMsg("Session not found after Google redirect. Please sign in again.");
+            setErrorMsg(
+              "Session not found after Google redirect. Please try signing in again."
+            );
           }
-        }, 2500);
-
-        return () => {
-          sub.subscription.unsubscribe();
-        };
+        }, 3000);
       } catch (err) {
         if (active) {
           setErrorMsg(err instanceof Error ? err.message : "Authentication failed");
@@ -75,8 +72,11 @@ function AuthCallbackHandler() {
     }
 
     completeAuth();
+
     return () => {
       active = false;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      sub.subscription.unsubscribe();
     };
   }, [router, searchParams]);
 

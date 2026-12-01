@@ -79,7 +79,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [partner, setPartner] = useState<DeliveryPartner | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [partnerLoading, setPartnerLoading] = useState(false);
+  const [partnerLoading, setPartnerLoading] = useState(true);
   const [migrationRequired, setMigrationRequired] = useState(false);
   const [togglingDuty, setTogglingDuty] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -185,6 +185,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!mounted) return;
       setSession(data.session);
       setAuthLoading(false);
+      if (!data.session) {
+        setPartnerLoading(false);
+      }
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -193,6 +196,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAuthLoading(false);
       if (!nextSession) {
         setPartner(null);
+        setPartnerLoading(false);
+      } else {
+        setPartnerLoading(true);
       }
     });
 
@@ -263,6 +269,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const res = await authFetch("/api/partner", { cache: "no-store" });
         const data = await res.json();
         if (!active) return;
+        if (res.status === 401) {
+          await getSupabaseBrowserClient().auth.signOut();
+          if (active) {
+            setSession(null);
+            setPartner(null);
+          }
+          return;
+        }
         if (res.status === 503 && data?.migrationRequired) {
           setMigrationRequired(true);
           return;
