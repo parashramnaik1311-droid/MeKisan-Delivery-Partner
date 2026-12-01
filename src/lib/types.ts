@@ -1,0 +1,112 @@
+export type Lang = "mr" | "hi" | "en";
+
+export type VehicleType = "bike" | "scooter" | "pickup" | "tempo";
+
+export type DeliveryStatus =
+  | "ready_for_pickup"
+  | "assigned"
+  | "picked_up"
+  | "out_for_delivery"
+  | "delivered";
+
+export type OrderStatus =
+  | "pending"
+  | "accepted"
+  | "rejected"
+  | "delivered"
+  | "cancelled";
+
+export interface DeliveryPartner {
+  id: string;
+  user_id: string;
+  full_name: string;
+  phone: string;
+  vehicle_type: VehicleType;
+  vehicle_number: string;
+  village: string;
+  district: string;
+  lat: number | null;
+  lng: number | null;
+  is_online: boolean;
+  verified: boolean;
+  profile_photo: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgroShop {
+  id: string;
+  owner_user_id?: string | null;
+  shop_name: string;
+  owner_name?: string | null;
+  phone?: string | null;
+  whatsapp?: string | null;
+  address?: string | null;
+  village?: string | null;
+  taluka?: string | null;
+  district?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  verified?: boolean | null;
+  photos?: string[] | null;
+}
+
+export interface OrderItem {
+  name?: string;
+  product_name?: string;
+  title?: string;
+  quantity?: number;
+  qty?: number;
+  unit?: string;
+  price?: number;
+  amount?: number;
+}
+
+export interface DeliveryOrder {
+  id: string;
+  order_code: string | null;
+  farmer_user_id?: string | null;
+  farmer_name: string | null;
+  mobile: string | null;
+  village: string | null;
+  shop_id: string | null;
+  items: OrderItem[] | null;
+  total_amount: number | null;
+  delivery_mode: "delivery" | "pickup";
+  status: OrderStatus;
+  delivery_partner_id: string | null;
+  delivery_status: DeliveryStatus | null;
+  delivery_fee: number | null;
+  pickup_otp: string | null;
+  delivery_otp: string | null;
+  picked_up_at: string | null;
+  delivered_at: string | null;
+  partner_lat: number | null;
+  partner_lng: number | null;
+  created_at: string;
+  updated_at: string;
+  shop: AgroShop | null;
+  distance_km: number | null;
+}
+
+export interface EarningsBreakdownItem {
+  id: string;
+  order_code: string | null;
+  farmer_name: string | null;
+  village: string | null;
+  shop_name: string | null;
+  delivery_fee: number;
+  total_amount: number;
+  delivered_at: string | null;
+  updated_at: string;
+}
+
+export interface EarningsSummary {
+  todayEarnings: number;
+  todayDeliveries: number;
+  weeklyEarnings: number;
+  weeklyDeliveries: number;
+  totalEarnings: number;
+  totalDeliveries: number;
+  breakdown: EarningsBreakdownItem[];
+}

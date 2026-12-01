@@ -1,0 +1,430 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { Session, User } from "@supabase/supabase-js";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { TRANSLATIONS } from "@/lib/i18n";
+import type { DeliveryOrder, DeliveryPartner, Lang } from "@/lib/types";
+import { playOrderAlertSound, triggerBrowserNotification } from "@/lib/notifications";
+
+interface ToastMessage {
+  id: string;
+  title: string;
+  body: string;
+  type?: "order" | "info" | "error";
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+interface AppContextValue {
+  lang: Lang;
+  setLang: (lang: Lang) => void;
+  t: (typeof TRANSLATIONS)["mr"];
+  theme: "light" | "dark";
+  toggleTheme: () => void;
+  session: Session | null;
+  user: User | null;
+  partner: DeliveryPartner | null;
+  setPartner: React.Dispatch<React.SetStateAction<DeliveryPartner | null>>;
+  authLoading: boolean;
+  partnerLoading: boolean;
+  migrationRequired: boolean;
+  togglingDuty: boolean;
+  toggleOnline: () => Promise<void>;
+  refreshPartner: () => Promise<DeliveryPartner | null>;
+  authFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  signOut: () => Promise<void>;
+  toast: ToastMessage | null;
+  showToast: (msg: Omit<ToastMessage, "id">) => void;
+  dismissToast: () => void;
+  notifyNewOrder: (order: Partial<DeliveryOrder>) => void;
+  seenOrderIdsRef: React.MutableRefObject<Set<string>>;
+  canInstallPwa: boolean;
+  isStandalone: boolean;
+  installPwa: () => Promise<boolean>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [lang, setLangState] = useState<Lang>("mr");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [session, setSession] = useState<Session | null>(null);
+  const [partner, setPartner] = useState<DeliveryPartner | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [partnerLoading, setPartnerLoading] = useState(false);
+  const [migrationRequired, setMigrationRequired] = useState(false);
+  const [togglingDuty, setTogglingDuty] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [deferredPrompt, setDeferredPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+
+  const seenOrderIdsRef = useRef<Set<string>>(new Set());
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: Omit<ToastMessage, "id">) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToast({ ...msg, id });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 5500);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    setToast(null);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
+
+  // Load persisted preferences & register service worker + PWA prompt
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      const savedLang = localStorage.getItem("mekisan_lang") as Lang | null;
+      if (savedLang && (savedLang === "mr" || savedLang === "hi" || savedLang === "en")) {
+        setLangState(savedLang);
+        document.documentElement.lang = savedLang;
+      }
+
+      const savedTheme = localStorage.getItem("mekisan_theme") as "light" | "dark" | null;
+      if (savedTheme === "dark") {
+        setTheme("dark");
+        document.documentElement.classList.add("dark");
+      }
+
+      const standalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
+      setIsStandalone(standalone);
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+    };
+  }, []);
+
+  const setLang = useCallback((nextLang: Lang) => {
+    setLangState(nextLang);
+    localStorage.setItem("mekisan_lang", nextLang);
+    document.documentElement.lang = nextLang;
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === "light" ? "dark" : "light";
+      localStorage.setItem("mekisan_theme", next);
+      if (next === "dark") {
+        document.documentElement.classList.add("dark");
+      } else {
+        document.documentElement.classList.remove("dark");
+      }
+      return next;
+    });
+  }, []);
+
+  // Supabase Auth session listener
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    let mounted = true;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      setSession(data.session);
+      setAuthLoading(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      setAuthLoading(false);
+      if (!nextSession) {
+        setPartner(null);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  const authFetch = useCallback(
+    async (input: string, init?: RequestInit) => {
+      const supabase = getSupabaseBrowserClient();
+      const currentToken =
+        session?.access_token || (await supabase.auth.getSession()).data.session?.access_token;
+
+      const headers = new Headers(init?.headers);
+      if (currentToken) {
+        headers.set("Authorization", `Bearer ${currentToken}`);
+      }
+      if (init?.body && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+
+      return fetch(input, {
+        ...init,
+        headers,
+      });
+    },
+    [session?.access_token]
+  );
+
+  const refreshPartner = useCallback(async (): Promise<DeliveryPartner | null> => {
+    if (!session?.user) {
+      setPartner(null);
+      return null;
+    }
+
+    setPartnerLoading(true);
+    try {
+      const res = await authFetch("/api/partner", { cache: "no-store" });
+      const data = await res.json();
+      if (res.status === 503 && data?.migrationRequired) {
+        setMigrationRequired(true);
+        return null;
+      }
+      setMigrationRequired(false);
+      if (res.ok) {
+        setPartner(data.partner ?? null);
+        return data.partner ?? null;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      setPartnerLoading(false);
+    }
+  }, [authFetch, session?.user]);
+
+  useEffect(() => {
+    let active = true;
+    const userId = session?.user?.id;
+    if (!userId) {
+      return;
+    }
+
+    (async () => {
+      try {
+        const res = await authFetch("/api/partner", { cache: "no-store" });
+        const data = await res.json();
+        if (!active) return;
+        if (res.status === 503 && data?.migrationRequired) {
+          setMigrationRequired(true);
+          return;
+        }
+        setMigrationRequired(false);
+        if (res.ok) {
+          setPartner(data.partner ?? null);
+        }
+      } catch {
+        // Ignore network error on initial load
+      } finally {
+        if (active) setPartnerLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [authFetch, session?.user?.id]);
+
+  const t = TRANSLATIONS[lang];
+
+  const notifyNewOrder = useCallback(
+    (order: Partial<DeliveryOrder>) => {
+      const code = order.order_code ? `#${order.order_code}` : "";
+      const village = order.village ? ` • ${order.village}` : "";
+      const fee = order.delivery_fee ? ` • ₹${order.delivery_fee}` : "";
+      const body = `${t.newOrderToast} ${code}${village}${fee}`.trim();
+
+      playOrderAlertSound();
+      showToast({
+        title: t.appName,
+        body,
+        type: "order",
+      });
+
+      triggerBrowserNotification({
+        title: `🛵 ${t.appName}`,
+        body,
+        tag: `order-${order.id || "new"}`,
+        url: "/",
+      });
+    },
+    [showToast, t.appName, t.newOrderToast]
+  );
+
+  // Periodic GPS location updates while partner is Online
+  useEffect(() => {
+    if (!partner?.is_online || !session?.user) return;
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
+
+    const pushGps = () => {
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          try {
+            const res = await authFetch("/api/partner", {
+              method: "PATCH",
+              body: JSON.stringify({ lat, lng }),
+            });
+            if (res.ok) {
+              const json = await res.json();
+              if (json.partner) setPartner(json.partner);
+            }
+          } catch {
+            // Silent GPS sync retry next cycle
+          }
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      );
+    };
+
+    pushGps();
+    const interval = setInterval(pushGps, 30000);
+    return () => clearInterval(interval);
+  }, [partner?.is_online, session?.user, authFetch]);
+
+  const toggleOnline = useCallback(async () => {
+    if (!partner || togglingDuty) return;
+    setTogglingDuty(true);
+
+    const nextOnline = !partner.is_online;
+    let lat = partner.lat;
+    let lng = partner.lng;
+
+    if (nextOnline && typeof navigator !== "undefined" && "geolocation" in navigator) {
+      await new Promise<void>((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            lat = pos.coords.latitude;
+            lng = pos.coords.longitude;
+            resolve();
+          },
+          () => resolve(),
+          { enableHighAccuracy: true, timeout: 4500 }
+        );
+      });
+    }
+
+    try {
+      const res = await authFetch("/api/partner", {
+        method: "PATCH",
+        body: JSON.stringify({ is_online: nextOnline, lat, lng }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.partner) setPartner(data.partner);
+      }
+    } finally {
+      setTogglingDuty(false);
+    }
+  }, [authFetch, partner, togglingDuty]);
+
+  const signOut = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+    await supabase.auth.signOut();
+    setSession(null);
+    setPartner(null);
+  }, []);
+
+  const installPwa = useCallback(async () => {
+    if (!deferredPrompt) return false;
+    await deferredPrompt.prompt();
+    const choice = await deferredPrompt.userChoice;
+    if (choice.outcome === "accepted") {
+      setDeferredPrompt(null);
+      return true;
+    }
+    return false;
+  }, [deferredPrompt]);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      lang,
+      setLang,
+      t,
+      theme,
+      toggleTheme,
+      session,
+      user: session?.user ?? null,
+      partner,
+      setPartner,
+      authLoading,
+      partnerLoading,
+      migrationRequired,
+      togglingDuty,
+      toggleOnline,
+      refreshPartner,
+      authFetch,
+      signOut,
+      toast,
+      showToast,
+      dismissToast,
+      notifyNewOrder,
+      seenOrderIdsRef,
+      canInstallPwa: Boolean(deferredPrompt),
+      isStandalone,
+      installPwa,
+    }),
+    [
+      lang,
+      setLang,
+      t,
+      theme,
+      toggleTheme,
+      session,
+      partner,
+      authLoading,
+      partnerLoading,
+      migrationRequired,
+      togglingDuty,
+      toggleOnline,
+      refreshPartner,
+      authFetch,
+      signOut,
+      toast,
+      showToast,
+      dismissToast,
+      notifyNewOrder,
+      deferredPrompt,
+      isStandalone,
+      installPwa,
+    ]
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error("useApp must be used inside AppProvider");
+  }
+  return ctx;
+}

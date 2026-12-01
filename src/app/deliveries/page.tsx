@@ -1,0 +1,176 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Loader2,
+  MapPin,
+  Store,
+  UserCheck,
+} from "lucide-react";
+import { MobileShell } from "@/components/MobileShell";
+import { useApp } from "@/components/AppProvider";
+import type { DeliveryOrder, DeliveryStatus } from "@/lib/types";
+
+type FilterTab = "active" | "completed" | "all";
+
+function formatTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+export default function DeliveriesHistoryPage() {
+  const { t, partner, authFetch } = useApp();
+  const [filter, setFilter] = useState<FilterTab>("all");
+  const [orders, setOrders] = useState<DeliveryOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!partner) return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await authFetch(
+          `/api/deliveries?scope=history&filter=${filter}`,
+          { cache: "no-store" }
+        );
+        if (res.ok && active) {
+          const data = await res.json();
+          setOrders((data.historyOrders as DeliveryOrder[]) ?? []);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [authFetch, filter, partner]);
+
+  const filterButtons: { id: FilterTab; label: string }[] = [
+    { id: "active", label: t.filterActive },
+    { id: "completed", label: t.filterCompleted },
+    { id: "all", label: t.filterAll },
+  ];
+
+  const getStatusLabel = (order: DeliveryOrder): string => {
+    const ds = order.delivery_status as DeliveryStatus | null;
+    if (ds && t.statusLabels[ds]) return t.statusLabels[ds];
+    if (order.status === "delivered") return t.statusLabels.delivered;
+    return order.status;
+  };
+
+  return (
+    <MobileShell>
+      {/* Filter Pills */}
+      <div className="rounded-[24px] bg-white dark:bg-[#102016] p-1.5 border border-emerald-100 dark:border-emerald-900/60 shadow-sm grid grid-cols-3 gap-1.5">
+        {filterButtons.map((btn) => (
+          <button
+            key={btn.id}
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setFilter(btn.id);
+            }}
+            className={`py-2.5 rounded-[18px] text-xs font-extrabold transition-all ${
+              filter === btn.id
+                ? "mk-gradient text-white shadow-sm"
+                : "text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/40"
+            }`}
+          >
+            {btn.label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="rounded-[24px] bg-white dark:bg-[#102016] p-10 flex items-center justify-center border border-emerald-100 dark:border-emerald-900/60">
+          <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+        </div>
+      ) : orders.length === 0 ? (
+        <div className="rounded-[24px] bg-white dark:bg-[#102016] p-8 text-center border border-emerald-100 dark:border-emerald-900/60 space-y-2">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+            <ClipboardList className="w-6 h-6" />
+          </div>
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            {t.noDeliveriesYet}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {orders.map((order) => {
+            const isDone =
+              order.delivery_status === "delivered" || order.status === "delivered";
+            return (
+              <article
+                key={order.id}
+                className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100 font-mono text-[11px] font-extrabold">
+                      {order.order_code || order.id.slice(0, 8)}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 ${
+                        isDone
+                          ? "bg-emerald-600 text-white"
+                          : "bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200"
+                      }`}
+                    >
+                      {isDone && <CheckCircle2 className="w-3 h-3" />}
+                      {getStatusLabel(order)}
+                    </span>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black">
+                    ₹{order.delivery_fee ?? 40}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
+                    <Store className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span className="truncate">
+                      {order.shop?.shop_name || "Agro Shop"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span className="font-semibold">
+                      {order.farmer_name || "Farmer"}
+                    </span>
+                    <span className="flex items-center gap-0.5 text-slate-500 dark:text-slate-400">
+                      <MapPin className="w-3 h-3" />
+                      {order.village || "Village"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 dark:border-emerald-900/50 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    {formatTimestamp(order.delivered_at || order.updated_at)}
+                  </span>
+                  <span className="font-bold text-slate-700 dark:text-slate-200">
+                    {t.orderTotal}: ₹{order.total_amount ?? 0}
+                  </span>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </MobileShell>
+  );
+}

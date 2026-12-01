@@ -1,0 +1,370 @@
+"use client";
+
+import { useState } from "react";
+import {
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  PackageCheck,
+  Phone,
+  Store,
+  Truck,
+  UserCheck,
+} from "lucide-react";
+import { useApp } from "./AppProvider";
+import { buildGoogleMapsDirectionsUrl, buildWhatsAppUrl } from "@/lib/geo";
+import type { DeliveryOrder, OrderItem } from "@/lib/types";
+
+function formatItemLabel(item: OrderItem): string {
+  const name = item.name || item.product_name || item.title || "Item";
+  const qty = item.quantity ?? item.qty ?? 1;
+  const unit = item.unit ? ` ${item.unit}` : "";
+  return `${name} × ${qty}${unit}`;
+}
+
+export function ActiveDeliveryCard({
+  order,
+  onUpdated,
+}: {
+  order: DeliveryOrder;
+  onUpdated: (updated: DeliveryOrder | null) => void;
+}) {
+  const { t, authFetch, showToast } = useApp();
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [otpInput, setOtpInput] = useState("");
+  const [otpError, setOtpError] = useState<string | null>(null);
+
+  const isPickedUp =
+    order.delivery_status === "picked_up" ||
+    order.delivery_status === "out_for_delivery";
+
+  const hasOtpRequirement = Boolean(order.delivery_otp && order.delivery_otp.trim());
+
+  const runAction = async (
+    action: "pickup" | "out_for_delivery" | "deliver",
+    otp?: string
+  ) => {
+    setBusyAction(action);
+    setOtpError(null);
+    try {
+      const res = await authFetch("/api/deliveries", {
+        method: "PATCH",
+        body: JSON.stringify({
+          orderId: order.id,
+          action,
+          otp,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.code === "INVALID_OTP") {
+          setOtpError(t.invalidOtp);
+        } else {
+          showToast({
+            title: t.appName,
+            body: data.error || "Action failed",
+            type: "error",
+          });
+        }
+        return;
+      }
+
+      if (action === "deliver") {
+        onUpdated(null);
+        showToast({
+          title: t.appName,
+          body: `${order.order_code || ""} • ₹${order.delivery_fee ?? 40} ✓`,
+          type: "info",
+        });
+      } else {
+        onUpdated(data.order ?? null);
+      }
+    } catch {
+      showToast({
+        title: t.appName,
+        body: "Network error. Please retry.",
+        type: "error",
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const shopMapsUrl = buildGoogleMapsDirectionsUrl({
+    lat: order.shop?.lat,
+    lng: order.shop?.lng,
+    query: `${order.shop?.shop_name || "Agro Shop"} ${order.shop?.village || ""}`,
+  });
+
+  const farmerMapsUrl = buildGoogleMapsDirectionsUrl({
+    query: `${order.village || ""} ${order.shop?.district || ""}`,
+  });
+
+  return (
+    <section className="rounded-[24px] bg-white dark:bg-[#102016] border-2 border-emerald-500/70 dark:border-emerald-500/60 shadow-xl overflow-hidden">
+      {/* Banner Header */}
+      <div className="mk-gradient px-4 py-3 text-white flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#FDD835] animate-pulse" />
+          <span className="text-xs font-extrabold uppercase tracking-wide">
+            {t.activeDelivery}
+          </span>
+          {order.order_code && (
+            <span className="px-2 py-0.5 rounded-full bg-white/15 font-mono text-[11px] font-bold">
+              {order.order_code}
+            </span>
+          )}
+        </div>
+        <span className="px-2.5 py-0.5 rounded-full bg-[#FDD835] text-emerald-950 text-xs font-black">
+          +₹{order.delivery_fee ?? 40}
+        </span>
+      </div>
+
+      <div className="p-4 space-y-4">
+        {/* Progress Stepper */}
+        <div className="flex items-center gap-2 text-[11px] font-bold">
+          <div
+            className={`flex-1 py-1.5 px-2.5 rounded-xl flex items-center gap-1.5 ${
+              !isPickedUp
+                ? "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100"
+                : "bg-emerald-600 text-white"
+            }`}
+          >
+            <Store className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{t.pickupFromShop}</span>
+          </div>
+          <div className="w-4 h-0.5 bg-emerald-300 dark:bg-emerald-700" />
+          <div
+            className={`flex-1 py-1.5 px-2.5 rounded-xl flex items-center gap-1.5 ${
+              isPickedUp
+                ? "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100"
+                : "bg-slate-100 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{t.deliverToFarmer}</span>
+          </div>
+        </div>
+
+        {/* Step 1: Shop Pickup Card */}
+        <div
+          className={`rounded-2xl p-3.5 border transition-all ${
+            !isPickedUp
+              ? "bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800"
+              : "bg-slate-50/70 dark:bg-[#0a160f] border-slate-200/80 dark:border-emerald-900/50 opacity-75"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                {t.stepPickupTitle}
+              </p>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mt-0.5">
+                {order.shop?.shop_name || "MeKisan Agro Shop"}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1 mt-0.5">
+                <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  {[order.shop?.address, order.shop?.village, order.shop?.district]
+                    .filter(Boolean)
+                    .join(", ") || "Location details"}
+                </span>
+              </p>
+            </div>
+            {isPickedUp && (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2 mt-3">
+            {order.shop?.phone && (
+              <a
+                href={`tel:${order.shop.phone}`}
+                className="flex-1 min-w-[90px] py-2 px-3 rounded-xl bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>{t.call}</span>
+              </a>
+            )}
+            <a
+              href={shopMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 min-w-[110px] py-2 px-3 rounded-xl bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5"
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              <span>{t.directions}</span>
+            </a>
+          </div>
+
+          {!isPickedUp && (
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => runAction("pickup")}
+              className="w-full mt-3 py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
+            >
+              {busyAction === "pickup" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <PackageCheck className="w-4 h-4 text-[#FDD835]" />
+              )}
+              <span>{t.markPickedUp}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Step 2: Farmer Delivery Card */}
+        <div
+          className={`rounded-2xl p-3.5 border transition-all ${
+            isPickedUp
+              ? "bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700"
+              : "bg-slate-50/60 dark:bg-[#0a160f] border-slate-200/70 dark:border-emerald-900/40"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                {t.stepDropTitle}
+              </p>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mt-0.5">
+                {order.farmer_name || "Farmer"}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1 mt-0.5">
+                <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>{order.village || "Village"}</span>
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                {t.orderTotal}
+              </p>
+              <p className="text-sm font-black text-emerald-800 dark:text-emerald-300">
+                ₹{order.total_amount ?? 0}
+              </p>
+            </div>
+          </div>
+
+          {/* Items list */}
+          {Array.isArray(order.items) && order.items.length > 0 && (
+            <div className="mt-2.5 rounded-xl bg-white/80 dark:bg-[#102016] p-2.5 border border-emerald-100 dark:border-emerald-900/60 space-y-1">
+              {order.items.map((item, i) => (
+                <p
+                  key={i}
+                  className="text-[11px] font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between"
+                >
+                  <span>• {formatItemLabel(item)}</span>
+                  {item.price ? (
+                    <span className="font-bold">₹{item.price}</span>
+                  ) : null}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {/* Call / WhatsApp / Directions */}
+          <div className="grid grid-cols-3 gap-2 mt-3">
+            {order.mobile && (
+              <a
+                href={`tel:${order.mobile}`}
+                className="py-2 px-2 rounded-xl bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>{t.call}</span>
+              </a>
+            )}
+            {order.mobile && (
+              <a
+                href={buildWhatsAppUrl(
+                  order.mobile,
+                  `Namaste ${order.farmer_name || ""}, MeKisan Delivery Partner is on the way with order ${order.order_code || ""}.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2 px-2 rounded-xl bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-center gap-1"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>{t.whatsapp}</span>
+              </a>
+            )}
+            <a
+              href={farmerMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="py-2 px-2 rounded-xl bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1"
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              <span>{t.directions}</span>
+            </a>
+          </div>
+
+          {isPickedUp && (
+            <div className="mt-3 space-y-2.5 pt-2.5 border-t border-emerald-200/70 dark:border-emerald-800/60">
+              {order.delivery_status === "picked_up" && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => runAction("out_for_delivery")}
+                  className="w-full py-2.5 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 text-xs font-extrabold flex items-center justify-center gap-2"
+                >
+                  {busyAction === "out_for_delivery" ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Truck className="w-4 h-4" />
+                  )}
+                  <span>{t.markOutForDelivery}</span>
+                </button>
+              )}
+
+              {hasOtpRequirement ? (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    {t.enterOtp}
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder={t.otpPlaceholder}
+                      value={otpInput}
+                      onChange={(e) => setOtpInput(e.target.value.trim())}
+                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-[#102016] text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                  {otpError && (
+                    <p className="text-[11px] text-red-600 font-semibold mt-1">
+                      {otpError}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium text-center">
+                  {t.oneTapHint}
+                </p>
+              )}
+
+              <button
+                type="button"
+                disabled={busyAction !== null || (hasOtpRequirement && !otpInput)}
+                onClick={() => runAction("deliver", otpInput)}
+                className="w-full py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg disabled:opacity-60"
+              >
+                {busyAction === "deliver" ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-[#FDD835]" />
+                )}
+                <span>{t.markDelivered}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

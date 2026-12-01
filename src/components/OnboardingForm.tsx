@@ -1,0 +1,316 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Bike,
+  Car,
+  Compass,
+  Loader2,
+  MapPin,
+  Phone,
+  Truck,
+  User as UserIcon,
+} from "lucide-react";
+import { useApp } from "./AppProvider";
+import { SERVICE_DISTRICTS, findNearestDistrict } from "@/lib/geo";
+import type { VehicleType } from "@/lib/types";
+
+const VEHICLE_TYPES: { id: VehicleType; icon: typeof Bike }[] = [
+  { id: "bike", icon: Bike },
+  { id: "scooter", icon: Bike },
+  { id: "pickup", icon: Car },
+  { id: "tempo", icon: Truck },
+];
+
+const STATES: Array<"Maharashtra" | "Goa" | "Karnataka"> = [
+  "Maharashtra",
+  "Goa",
+  "Karnataka",
+];
+
+export function OnboardingForm() {
+  const { user, t, authFetch, setPartner } = useApp();
+
+  const initialName =
+    (user?.user_metadata?.full_name as string | undefined) ||
+    (user?.user_metadata?.name as string | undefined) ||
+    "";
+
+  const [fullName, setFullName] = useState(initialName);
+  const [phone, setPhone] = useState("");
+  const [vehicleType, setVehicleType] = useState<VehicleType>("bike");
+  const [vehicleNumber, setVehicleNumber] = useState("");
+  const [selectedState, setSelectedState] = useState<"Maharashtra" | "Goa" | "Karnataka">(
+    "Maharashtra"
+  );
+  const [district, setDistrict] = useState("Pune");
+  const [village, setVillage] = useState("");
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const stateDistricts = SERVICE_DISTRICTS.filter((d) => d.state === selectedState);
+
+  const handleStateChange = (nextState: "Maharashtra" | "Goa" | "Karnataka") => {
+    setSelectedState(nextState);
+    const first = SERVICE_DISTRICTS.find((d) => d.state === nextState);
+    if (first) setDistrict(first.district);
+  };
+
+  const handleDetectGps = () => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setGpsStatus(t.gpsFailed);
+      return;
+    }
+
+    setGpsLoading(true);
+    setGpsStatus(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setCoords({ lat, lng });
+        const nearest = findNearestDistrict(lat, lng);
+        setSelectedState(nearest.state);
+        setDistrict(nearest.district);
+        setGpsStatus(`${t.gpsDetected} (${nearest.district})`);
+        setGpsLoading(false);
+      },
+      () => {
+        setGpsStatus(t.gpsFailed);
+        setGpsLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const cleanedPhone = phone.replace(/\D/g, "");
+    if (!fullName.trim() || cleanedPhone.length !== 10 || !vehicleNumber.trim() || !village.trim()) {
+      setError("Please fill all required details with a valid 10-digit mobile number.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const districtCentroid = SERVICE_DISTRICTS.find((d) => d.district === district);
+      const res = await authFetch("/api/partner", {
+        method: "POST",
+        body: JSON.stringify({
+          full_name: fullName.trim(),
+          phone: cleanedPhone,
+          vehicle_type: vehicleType,
+          vehicle_number: vehicleNumber.trim().toUpperCase(),
+          village: village.trim(),
+          district,
+          lat: coords?.lat ?? districtCentroid?.lat ?? null,
+          lng: coords?.lng ?? districtCentroid?.lng ?? null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to save onboarding details");
+        return;
+      }
+      setPartner(data.partner);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[var(--background)] px-4 py-6">
+      <div className="max-w-md mx-auto space-y-5">
+        <div className="rounded-[24px] mk-gradient p-6 text-white shadow-lg">
+          <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FDD835] text-emerald-950 mb-2">
+            {t.partnerTag}
+          </span>
+          <h1 className="text-xl font-extrabold">{t.onboardingTitle}</h1>
+          <p className="text-xs text-emerald-50/90 mt-1.5 leading-relaxed">
+            {t.onboardingSubtitle}
+          </p>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="rounded-[24px] bg-white dark:bg-[#102016] p-5 shadow-md border border-emerald-100 dark:border-emerald-900/60 space-y-4"
+        >
+          {error && (
+            <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 font-medium">
+              {error}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
+              {t.fullName} *
+            </label>
+            <div className="relative">
+              <UserIcon className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
+              {t.phone} *
+            </label>
+            <div className="relative">
+              <Phone className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                required
+                placeholder={t.phoneHint}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">
+              {t.vehicleType} *
+            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              {VEHICLE_TYPES.map((vt) => {
+                const Icon = vt.icon;
+                const active = vehicleType === vt.id;
+                return (
+                  <button
+                    key={vt.id}
+                    type="button"
+                    onClick={() => setVehicleType(vt.id)}
+                    className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border text-xs font-bold transition-all ${
+                      active
+                        ? "mk-gradient text-white border-transparent shadow-md"
+                        : "bg-slate-50 dark:bg-[#0a160f] border-slate-200 dark:border-emerald-800 text-slate-700 dark:text-slate-200"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{t.vehicleOptions[vt.id]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
+              {t.vehicleNumber} *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="MH 12 AB 1234"
+              value={vehicleNumber}
+              onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+              className="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+
+          <div className="pt-1 border-t border-slate-100 dark:border-emerald-900/50 space-y-3">
+            <button
+              type="button"
+              onClick={handleDetectGps}
+              disabled={gpsLoading}
+              className="w-full py-2.5 px-4 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-2 hover:bg-emerald-100 transition-colors"
+            >
+              {gpsLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Compass className="w-4 h-4" />
+              )}
+              <span>{t.detectGps}</span>
+            </button>
+            {gpsStatus && (
+              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 text-center">
+                {gpsStatus}
+              </p>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
+                  {t.stateLabel}
+                </label>
+                <select
+                  value={selectedState}
+                  onChange={(e) =>
+                    handleStateChange(
+                      e.target.value as "Maharashtra" | "Goa" | "Karnataka"
+                    )
+                  }
+                  className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                >
+                  {STATES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
+                  {t.districtLabel}
+                </label>
+                <select
+                  value={district}
+                  onChange={(e) => setDistrict(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                >
+                  {stateDistricts.map((d) => (
+                    <option key={d.district} value={d.district}>
+                      {d.district}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
+                {t.villageLabel} *
+              </label>
+              <div className="relative">
+                <MapPin className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  placeholder="Baramati / Nipani / Mapusa"
+                  value={village}
+                  onChange={(e) => setVillage(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3.5 rounded-2xl mk-gradient text-white font-bold text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>{submitting ? t.saving : t.saveProfile}</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

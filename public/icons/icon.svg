@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="mkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14532D" />
+      <stop offset="50%" stop-color="#226E2F" />
+      <stop offset="100%" stop-color="#4F9A36" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#mkGrad)" />
+  <circle cx="256" cy="256" r="176" fill="rgba(255,255,255,0.08)" />
+  <!-- Delivery scooter/box badge -->
+  <path d="M132 296h186l34-76h-92v-48h-84l-24 60h-44c-14 0-24 10-24 24v16c0 14 10 24 24 24h24z" fill="#FFFFFF" />
+  <rect x="148" y="160" width="96" height="68" rx="14" fill="#FDD835" />
+  <path d="M196 176c18 0 30 12 30 28-18 2-32-8-30-28z" fill="#14532D" />
+  <circle cx="172" cy="322" r="34" fill="#14532D" stroke="#FDD835" stroke-width="12" />
+  <circle cx="342" cy="322" r="34" fill="#14532D" stroke="#FDD835" stroke-width="12" />
+</svg>

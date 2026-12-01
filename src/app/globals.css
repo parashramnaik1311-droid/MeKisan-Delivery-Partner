@@ -1,26 +1,56 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f3f7f3;
+  --foreground: #0f1f14;
+  --surface: #ffffff;
+  --surface-muted: #e8f0e9;
+  --mk-forest: #14532d;
+  --mk-leaf: #226e2f;
+  --mk-bright: #4f9a36;
+  --mk-gold: #fdd835;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+.dark {
+  --background: #08120c;
+  --foreground: #ecfdf3;
+  --surface: #102016;
+  --surface-muted: #183021;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mk-gradient {
+  background: linear-gradient(135deg, #14532d 0%, #226e2f 52%, #4f9a36 100%);
+}
+
+.mk-gradient-subtle {
+  background: linear-gradient(135deg, rgba(20, 83, 45, 0.08) 0%, rgba(79, 154, 54, 0.14) 100%);
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+.radar-ping {
+  animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
 }
