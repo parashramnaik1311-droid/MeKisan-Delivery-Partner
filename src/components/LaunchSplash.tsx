@@ -31,12 +31,14 @@ export default function LaunchSplash() {
         phase === "fade" ? "pointer-events-none scale-[1.03] opacity-0" : "opacity-100"
       }`}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/brand/kisan-logo-v3.png"
-        alt="Me-Kisan OS"
-        className="h-36 w-36 object-contain drop-shadow-xl"
-      />
+      <div className="w-44 h-44 rounded-3xl bg-white p-4 shadow-xl border border-emerald-100 flex items-center justify-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/mk-delivery-logo.png"
+          alt="MK Delivery Partner"
+          className="h-full w-full object-contain"
+        />
+      </div>
       <p className="mt-3 text-xs font-extrabold tracking-widest uppercase text-[#1B5E20]/90 dark:text-[#A5D6A7]">
         Delivery Partner
       </p>

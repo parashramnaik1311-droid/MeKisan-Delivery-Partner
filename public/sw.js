@@ -1,8 +1,11 @@
-const CACHE_NAME = "mekisan-delivery-v3";
+const CACHE_NAME = "mekisan-delivery-v4";
 const STATIC_ASSETS = [
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png",
+  "/icons/favicon-64.png",
   "/images/mk-delivery-logo.png",
+  "/favicon.ico",
 ];
 
 self.addEventListener("install", (event) => {

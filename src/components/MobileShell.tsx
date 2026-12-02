@@ -63,12 +63,14 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center mk-gradient text-white gap-4">
         <LaunchSplash />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/brand/kisan-logo-v3.png"
-          alt="Me-Kisan OS"
-          className="w-24 h-24 object-contain drop-shadow-2xl"
-        />
+        <div className="w-24 h-24 rounded-[24px] bg-white p-2.5 flex items-center justify-center shadow-2xl">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/mk-delivery-logo.png"
+            alt="MK Delivery Partner"
+            className="w-full h-full object-contain"
+          />
+        </div>
         <Loader2 className="w-6 h-6 animate-spin text-[#FDD835]" />
       </div>
     );
@@ -146,12 +148,14 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 mk-gradient text-white px-4 pt-3.5 pb-4 rounded-b-[24px] shadow-lg">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/brand/kisan-logo-v3.png"
-                alt="Me-Kisan OS"
-                className="w-11 h-11 object-contain shrink-0 drop-shadow"
-              />
+              <div className="w-11 h-11 rounded-2xl bg-white p-1 flex items-center justify-center shrink-0 shadow-md">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/mk-delivery-logo.png"
+                  alt="MK Delivery Partner"
+                  className="w-full h-full object-contain"
+                />
+              </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-extrabold text-sm truncate">{t.appName}</span>

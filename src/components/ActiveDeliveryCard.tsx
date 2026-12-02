@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   Banknote,
   CheckCircle2,
@@ -79,45 +80,94 @@ export function ActiveDeliveryCard({
   >(null);
   const trackingEvents = trackingEventsOverride ?? order.tracking_events ?? [];
 
-  // Live GPS tracking ping every 15 seconds while active order is running
+  const lastDbSyncRef = useRef<number>(0);
+
+  // High-frequency Supabase Realtime Broadcast (every 3.5s / GPS move) + throttled DB checkpoint (every 24s)
   useEffect(() => {
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
 
-    const pushTrackingPing = () => {
+    const supabase = getSupabaseBrowserClient();
+    const channel = supabase.channel(`order_tracking:${order.id}`, {
+      config: { broadcast: { self: false } },
+    });
+    let subscribed = false;
+    channel.subscribe((status) => {
+      if (status === "SUBSCRIBED") subscribed = true;
+    });
+
+    const emitPosition = async (pos: GeolocationPosition, forceDb = false) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const heading =
+        typeof pos.coords.heading === "number" && Number.isFinite(pos.coords.heading)
+          ? pos.coords.heading
+          : null;
+      const speed =
+        typeof pos.coords.speed === "number" && Number.isFinite(pos.coords.speed)
+          ? pos.coords.speed
+          : null;
+      const nowIso = new Date().toISOString();
+
+      setLiveCoords({ lat, lng, updatedAt: nowIso });
+
+      if (subscribed) {
+        channel
+          .send({
+            type: "broadcast",
+            event: "location_update",
+            payload: {
+              orderId: order.id,
+              latitude: lat,
+              longitude: lng,
+              heading,
+              speed,
+              delivery_status: order.delivery_status || "assigned",
+              timestamp: nowIso,
+            },
+          })
+          .catch(() => {});
+      }
+
+      const nowMs = Date.now();
+      if (forceDb || nowMs - lastDbSyncRef.current >= 24000) {
+        lastDbSyncRef.current = nowMs;
+        try {
+          await authFetch("/api/tracking", {
+            method: "POST",
+            body: JSON.stringify({
+              orderId: order.id,
+              lat,
+              lng,
+              note: `Live GPS (${order.delivery_status || "active"})`,
+            }),
+          });
+        } catch {
+          // Silent retry next cycle
+        }
+      }
+    };
+
+    const pollGps = (forceDb = false) => {
       navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          try {
-            const res = await authFetch("/api/tracking", {
-              method: "POST",
-              body: JSON.stringify({
-                orderId: order.id,
-                lat,
-                lng,
-                note: `Live GPS (${order.delivery_status || "active"})`,
-              }),
-            });
-            if (res.ok) {
-              const data = await res.json();
-              setLiveCoords({
-                lat,
-                lng,
-                updatedAt: data.updatedAt || new Date().toISOString(),
-              });
-            }
-          } catch {
-            // Silent retry next cycle
-          }
-        },
+        (pos) => void emitPosition(pos, forceDb),
         () => {},
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
+        { enableHighAccuracy: true, timeout: 7000, maximumAge: 3000 }
       );
     };
 
-    pushTrackingPing();
-    const timer = setInterval(pushTrackingPing, 15000);
-    return () => clearInterval(timer);
+    pollGps(true);
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => void emitPosition(pos, false),
+      () => {},
+      { enableHighAccuracy: true, timeout: 7000, maximumAge: 2500 }
+    );
+    const timer = setInterval(() => pollGps(false), 3500);
+
+    return () => {
+      clearInterval(timer);
+      navigator.geolocation.clearWatch(watchId);
+      supabase.removeChannel(channel);
+    };
   }, [authFetch, order.id, order.delivery_status]);
 
   const isPickedUp =
