@@ -51,7 +51,25 @@ export default function RadarHomePage() {
   const fetchRadar = useCallback(
     async (silent = false) => {
       if (!partner) return;
-      if (!silent) setLoading(true);
+      const cacheKey = `mekisan_radar_cache_v1_${partner.id}`;
+      let hasCache = false;
+      if (!silent) {
+        try {
+          const cachedRaw = localStorage.getItem(cacheKey);
+          if (cachedRaw) {
+            const parsed = JSON.parse(cachedRaw);
+            if (Array.isArray(parsed?.activeOrders)) setActiveOrders(parsed.activeOrders);
+            if (Array.isArray(parsed?.availableOrders)) setAvailableOrders(parsed.availableOrders);
+            if (parsed?.todayStats) setTodayStats(parsed.todayStats);
+            hasCache = true;
+          }
+        } catch {}
+      }
+      if (hasCache) {
+        setLoading(false);
+      } else if (!silent) {
+        setLoading(true);
+      }
       try {
         const res = await authFetch("/api/deliveries?scope=radar", {
           cache: "no-store",
@@ -71,6 +89,17 @@ export default function RadarHomePage() {
         setAvailableOrders(nextAvail);
         setWaitingAvailableCount(Number(data.waitingAvailableCount ?? nextAvail.length));
         setTodayStats(nextStats);
+
+        try {
+          localStorage.setItem(
+            cacheKey,
+            JSON.stringify({
+              activeOrders: nextActiveList.slice(0, 10),
+              availableOrders: nextAvail.slice(0, 15),
+              todayStats: nextStats,
+            })
+          );
+        } catch {}
 
         // Notify on newly arrived available orders while partner is Online
         if (initialLoadDoneRef.current && partner.is_online) {

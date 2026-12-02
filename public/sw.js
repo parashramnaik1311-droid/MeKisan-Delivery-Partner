@@ -1,4 +1,4 @@
-const CACHE_NAME = "mekisan-delivery-v4";
+const CACHE_NAME = "mekisan-delivery-v5";
 const STATIC_ASSETS = [
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -43,6 +43,29 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/auth/") ||
     url.pathname === "/manifest.json"
   ) {
+    return;
+  }
+
+  const isLocalHost = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (
+    !isLocalHost &&
+    (url.pathname.startsWith("/_next/static/") ||
+      url.pathname.startsWith("/icons/") ||
+      url.pathname.startsWith("/images/"))
+  ) {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request).then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(request, copy)).catch(() => {});
+            }
+            return res;
+          })
+      )
+    );
     return;
   }
 

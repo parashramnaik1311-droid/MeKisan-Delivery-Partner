@@ -46,11 +46,25 @@ export default function EarningsPage() {
 
   const loadEarnings = useCallback(async () => {
     if (!partner) return;
+    const cacheKey = `mekisan_earnings_cache_v1_${partner.id}`;
+    let hasCache = false;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        setSummary(JSON.parse(cached) as EarningsSummary);
+        setLoading(false);
+        hasCache = true;
+      }
+    } catch {}
+    if (!hasCache) setLoading(true);
     try {
       const res = await authFetch("/api/earnings", { cache: "no-store" });
       if (res.ok) {
         const data = (await res.json()) as EarningsSummary;
         setSummary(data);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(data));
+        } catch {}
       }
     } finally {
       setLoading(false);

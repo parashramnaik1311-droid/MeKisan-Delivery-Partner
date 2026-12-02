@@ -56,7 +56,25 @@ export default function DeliveriesHistoryPage() {
   const loadOrders = useCallback(
     async (silent = false) => {
       if (!partner) return;
-      if (!silent) setLoading(true);
+      const cacheKey = `mekisan_history_cache_v1_${partner.id}_${filter}`;
+      let hasCache = false;
+      if (!silent) {
+        try {
+          const cached = localStorage.getItem(cacheKey);
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed)) {
+              setOrders(parsed);
+              hasCache = true;
+            }
+          }
+        } catch {}
+      }
+      if (hasCache) {
+        setLoading(false);
+      } else if (!silent) {
+        setLoading(true);
+      }
       try {
         const res = await authFetch(
           `/api/deliveries?scope=history&filter=${filter}`,
@@ -64,10 +82,14 @@ export default function DeliveriesHistoryPage() {
         );
         if (res.ok) {
           const data = await res.json();
-          setOrders((data.historyOrders as DeliveryOrder[]) ?? []);
+          const list = (data.historyOrders as DeliveryOrder[]) ?? [];
+          setOrders(list);
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(list.slice(0, 25)));
+          } catch {}
         }
       } finally {
-        if (!silent) setLoading(false);
+        setLoading(false);
       }
     },
     [authFetch, filter, partner]

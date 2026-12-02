@@ -197,6 +197,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAuthLoading(false);
       if (!data.session) {
         setPartnerLoading(false);
+      } else {
+        try {
+          const cached = localStorage.getItem("mekisan_partner_cache_v1");
+          if (cached) {
+            const parsed = JSON.parse(cached) as DeliveryPartner;
+            if (parsed && parsed.user_id === data.session.user?.id) {
+              setPartner(parsed);
+              setPartnerLoading(false);
+            }
+          }
+        } catch {}
       }
     });
 
@@ -208,6 +219,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setPartner(null);
         setPartnerLoading(false);
       } else {
+        try {
+          const cached = localStorage.getItem("mekisan_partner_cache_v1");
+          if (cached) {
+            const parsed = JSON.parse(cached) as DeliveryPartner;
+            if (parsed && parsed.user_id === nextSession.user?.id) {
+              setPartner(parsed);
+              setPartnerLoading(false);
+              return;
+            }
+          }
+        } catch {}
         setPartnerLoading(true);
       }
     });
@@ -257,6 +279,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setMigrationRequired(false);
       if (res.ok) {
         setPartner(data.partner ?? null);
+        try {
+          if (data.partner) {
+            localStorage.setItem("mekisan_partner_cache_v1", JSON.stringify(data.partner));
+          } else {
+            localStorage.removeItem("mekisan_partner_cache_v1");
+          }
+        } catch {}
         return data.partner ?? null;
       }
       return null;
@@ -294,6 +323,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setMigrationRequired(false);
         if (res.ok) {
           setPartner(data.partner ?? null);
+          try {
+            if (data.partner) {
+              localStorage.setItem("mekisan_partner_cache_v1", JSON.stringify(data.partner));
+            }
+          } catch {}
         }
       } catch {
         // Ignore network error on initial load
@@ -657,6 +691,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
     await supabase.auth.signOut();
+    try {
+      localStorage.removeItem("mekisan_partner_cache_v1");
+    } catch {}
     setSession(null);
     setPartner(null);
   }, []);
