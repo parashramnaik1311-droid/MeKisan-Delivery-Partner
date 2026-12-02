@@ -51,7 +51,6 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     enableNotifications,
     toggleNotificationsEnabled,
     markAlertsRead,
-    sendTestNotification,
     needsDailyGps,
     updatingGps,
     updateDailyGps,
@@ -333,14 +332,6 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
                 <span>
                   {notificationsEnabled ? t.notificationsOn : t.notificationsOff}
                 </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={sendTestNotification}
-                className="py-2 px-3 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black shrink-0 shadow-sm"
-              >
-                {t.testAlert}
               </button>
             </div>
 

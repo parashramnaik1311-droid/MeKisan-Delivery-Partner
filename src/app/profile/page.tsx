@@ -41,7 +41,6 @@ export default function ProfilePage() {
     notifPermission,
     enableNotifications,
     toggleNotificationsEnabled,
-    sendTestNotification,
   } = useApp();
 
   const [fullName, setFullName] = useState(partner?.full_name || "");
@@ -441,14 +440,6 @@ export default function ProfilePage() {
               <span>{t.notificationsAllowed}</span>
             </div>
           )}
-
-          <button
-            type="button"
-            onClick={sendTestNotification}
-            className="py-2.5 px-4 rounded-2xl bg-[#FDD835] text-emerald-950 text-xs font-black shrink-0 shadow-sm"
-          >
-            {t.testAlert}
-          </button>
         </div>
       </section>
 

@@ -64,7 +64,6 @@ interface AppContextValue {
   enableNotifications: () => Promise<void>;
   toggleNotificationsEnabled: () => Promise<void>;
   markAlertsRead: () => void;
-  sendTestNotification: () => Promise<void>;
   seenOrderIdsRef: React.MutableRefObject<Set<string>>;
   canInstallPwa: boolean;
   isStandalone: boolean;
@@ -411,37 +410,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [enableNotifications, notificationsEnabled, showToast, t.appName, t.notificationsOff]);
 
-  const sendTestNotification = useCallback(async () => {
-    setNotificationsEnabled(true);
-    localStorage.setItem("mekisan_notif_enabled", "true");
-
-    if (typeof window !== "undefined" && "Notification" in window) {
-      let perm = Notification.permission;
-      if (perm === "default") {
-        perm = await Notification.requestPermission();
-      }
-      setNotifPermission(perm);
-
-      const body = `${t.newOrderToast} • #MK-TEST • ₹45`;
-      playOrderAlertSound();
-      appendAlertLog(t.appName, body);
-      showToast({
-        title: t.appName,
-        body,
-        type: "order",
-      });
-
-      if (perm === "granted") {
-        await triggerBrowserNotification({
-          title: t.appName,
-          body,
-          tag: "mekisan-test-alert",
-          url: "/",
-        });
-      }
-    }
-  }, [appendAlertLog, showToast, t.appName, t.newOrderToast]);
-
   const notifyNewOrder = useCallback(
     (order: Partial<DeliveryOrder>) => {
       if (!notificationsEnabled) return;
@@ -739,7 +707,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       enableNotifications,
       toggleNotificationsEnabled,
       markAlertsRead,
-      sendTestNotification,
       seenOrderIdsRef,
       canInstallPwa: Boolean(deferredPrompt),
       isStandalone,
@@ -775,7 +742,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       enableNotifications,
       toggleNotificationsEnabled,
       markAlertsRead,
-      sendTestNotification,
       deferredPrompt,
       isStandalone,
       installPwa,
