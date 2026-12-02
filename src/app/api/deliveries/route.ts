@@ -869,6 +869,13 @@ export async function PATCH(request: Request) {
       note: "Picked up from Agro Shop",
     });
 
+    try {
+      await supabase
+        .from("orders")
+        .update({ order_status: "picked_up" })
+        .eq("id", orderId);
+    } catch {}
+
     const enriched = await enrichOrders(supabase, [updated as RawOrderRow], p.lat, p.lng, true);
     return jsonNoStore({ order: enriched[0] });
   }
@@ -904,6 +911,13 @@ export async function PATCH(request: Request) {
       lng: partnerLng,
       note: "Out for delivery to farmer",
     });
+
+    try {
+      await supabase
+        .from("orders")
+        .update({ order_status: "out_for_delivery" })
+        .eq("id", orderId);
+    } catch {}
 
     const enriched = await enrichOrders(supabase, [updated as RawOrderRow], p.lat, p.lng, true);
     return jsonNoStore({ order: enriched[0] });

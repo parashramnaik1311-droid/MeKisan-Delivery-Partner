@@ -81,19 +81,30 @@ export function ActiveDeliveryCard({
   const trackingEvents = trackingEventsOverride ?? order.tracking_events ?? [];
 
   const lastDbSyncRef = useRef<number>(0);
+  const broadcastChannelRef = useRef<ReturnType<
+    ReturnType<typeof getSupabaseBrowserClient>["channel"]
+  > | null>(null);
+  const channelSubscribedRef = useRef<boolean>(false);
 
   // High-frequency Supabase Realtime Broadcast (every 3.5s / GPS move) + throttled DB checkpoint (every 24s)
   useEffect(() => {
-    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
-
     const supabase = getSupabaseBrowserClient();
     const channel = supabase.channel(`order_tracking:${order.id}`, {
       config: { broadcast: { self: false } },
     });
-    let subscribed = false;
+    broadcastChannelRef.current = channel;
+    channelSubscribedRef.current = false;
     channel.subscribe((status) => {
-      if (status === "SUBSCRIBED") subscribed = true;
+      channelSubscribedRef.current = status === "SUBSCRIBED";
     });
+
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      return () => {
+        channelSubscribedRef.current = false;
+        broadcastChannelRef.current = null;
+        supabase.removeChannel(channel);
+      };
+    }
 
     const emitPosition = async (pos: GeolocationPosition, forceDb = false) => {
       const lat = pos.coords.latitude;
@@ -110,7 +121,7 @@ export function ActiveDeliveryCard({
 
       setLiveCoords({ lat, lng, updatedAt: nowIso });
 
-      if (subscribed) {
+      if (channelSubscribedRef.current) {
         channel
           .send({
             type: "broadcast",
@@ -166,6 +177,8 @@ export function ActiveDeliveryCard({
     return () => {
       clearInterval(timer);
       navigator.geolocation.clearWatch(watchId);
+      channelSubscribedRef.current = false;
+      broadcastChannelRef.current = null;
       supabase.removeChannel(channel);
     };
   }, [authFetch, order.id, order.delivery_status]);
@@ -248,6 +261,32 @@ export function ActiveDeliveryCard({
               : `${order.order_code || ""} • QR पेमेंट पूर्ण ✓ आता Mark Delivered दाबा.`,
           type: "info",
         });
+      }
+
+      if (action === "pickup" || action === "out_for_delivery" || action === "deliver") {
+        const nextDs =
+          action === "pickup"
+            ? "picked_up"
+            : action === "out_for_delivery"
+            ? "out_for_delivery"
+            : "delivered";
+        if (broadcastChannelRef.current && channelSubscribedRef.current) {
+          broadcastChannelRef.current
+            .send({
+              type: "broadcast",
+              event: "location_update",
+              payload: {
+                orderId: order.id,
+                ...(liveCoords
+                  ? { latitude: liveCoords.lat, longitude: liveCoords.lng }
+                  : {}),
+                delivery_status: nextDs,
+                order_status: nextDs,
+                timestamp: new Date().toISOString(),
+              },
+            })
+            .catch(() => {});
+        }
       }
 
       if (action === "deliver" || action === "cancel") {
