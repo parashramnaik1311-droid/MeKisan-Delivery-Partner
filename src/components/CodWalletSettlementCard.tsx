@@ -362,18 +362,7 @@ export function CodWalletSettlementCard({
                 </button>
               </div>
 
-              {/* Channel Options */}
-              {selectedTab === "razorpay" && (
-                <div className="rounded-xl bg-white dark:bg-[#102016] p-3 border border-emerald-200 dark:border-emerald-800 space-y-2 text-center">
-                  <p className="text-xs font-extrabold text-[#072654] dark:text-[#FDD835]">
-                    Razorpay Secure Gateway (GPay / PhonePe / Paytm / Card)
-                  </p>
-                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 leading-relaxed">
-                    QR स्कॅन न करता थेट Razorpay मधून ₹{amountInput || payable || 0} भरा आणि रोख कॅश स्वतःकडे ठेवा.
-                  </p>
-                </div>
-              )}
-
+              {/* BillDesk Channel Options */}
               {selectedTab === "billdesk" && (
                 <div className="rounded-xl bg-white dark:bg-[#102016] p-3 border border-emerald-200 dark:border-emerald-800 space-y-2">
                   <p className="text-xs font-extrabold text-emerald-800 dark:text-[#FDD835]">
