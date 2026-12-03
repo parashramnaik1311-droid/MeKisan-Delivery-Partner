@@ -207,6 +207,7 @@ export interface CodWalletState {
   codCashCollected: number;
   codCashSettled: number;
   payableToCompany: number;
+  advanceCredit?: number;
   walletBalanceSigned: number;
   codCashLimit: number;
   limitUsagePct: number;

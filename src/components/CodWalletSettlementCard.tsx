@@ -47,6 +47,7 @@ export function CodWalletSettlementCard({
   const { t, authFetch, showToast } = useApp();
 
   const payable = codWallet?.payableToCompany ?? 0;
+  const advanceCredit = codWallet?.advanceCredit ?? 0;
   const limit = codWallet?.codCashLimit ?? 1500;
   const usagePct = codWallet?.limitUsagePct ?? 0;
   const isBlocked = Boolean(codWallet?.isLimitExceeded);
@@ -60,10 +61,8 @@ export function CodWalletSettlementCard({
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (payable > 0 && (!amountInput || Number(amountInput) > payable)) {
+    if (payable > 0 && !amountInput) {
       setAmountInput(String(payable));
-    } else if (payable <= 0) {
-      setAmountInput("");
     }
   }, [payable, amountInput]);
 
@@ -235,51 +234,59 @@ export function CodWalletSettlementCard({
             {t.codCashSettledLabel}: ₹{codWallet?.codCashSettled ?? 0}
           </span>
         </div>
+        {advanceCredit > 0 && (
+          <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+            ✓ {t.advanceCreditLabel}: +₹{advanceCredit}
+          </p>
+        )}
       </div>
 
-      {/* Online Settlement Trigger / Form */}
-      {payable > 0 && (
-        <>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedTab("upi");
-                setSelectedGateway("Google Pay");
-                setSettleOpen(true);
-              }}
-              className={`w-full min-h-[48px] py-3 px-4 rounded-[12px] text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition active:scale-[0.99] ${
-                isBlocked
-                  ? "bg-rose-600 hover:bg-rose-700 text-white"
-                  : "mk-gradient text-white"
-              }`}
-            >
-              <QrCode className="w-4 h-4 text-[#FDD835] shrink-0" />
-              <span>
-                {t.generateQrToPayCompanyBtn} (₹{payable})
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSettleOpen((v) => !v)}
-              className="w-full min-h-[48px] py-3 px-4 rounded-[12px] border border-emerald-600 bg-white dark:bg-[#0a160f] text-emerald-800 dark:text-[#FDD835] text-sm font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.99]"
-            >
-              <Wallet className="w-4 h-4 shrink-0" />
-              <span>{t.settleCodOnlineBtn}</span>
-            </button>
-          </div>
+      {/* Settle Amount / Advance QR Settlement Button (Always Visible under COD Cash Box) */}
+      <button
+        type="button"
+        onClick={() => {
+          setSelectedTab("upi");
+          setSelectedGateway("Google Pay");
+          if (!amountInput || Number(amountInput) <= 0) {
+            setAmountInput(payable > 0 ? String(payable) : "500");
+          }
+          setSettleOpen((v) => !v);
+        }}
+        className={`w-full min-h-[48px] py-3 px-4 rounded-[12px] text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition active:scale-[0.99] ${
+          isBlocked
+            ? "bg-rose-600 hover:bg-rose-700 text-white"
+            : "mk-gradient text-white"
+        }`}
+      >
+        <QrCode className="w-4 h-4 text-[#FDD835] shrink-0" />
+        <span>
+          {payable > 0 ? `${t.settleAmountBtn} (₹${payable})` : t.settleAmountBtn}
+        </span>
+      </button>
 
-          {settleOpen && (
-            <form
-              onSubmit={handleSettleSubmit}
-              className="rounded-2xl bg-slate-50 dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 p-3.5 space-y-3"
-            >
-              {/* Amount Picker */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                    {t.paymentAmount}
-                  </span>
+      {settleOpen && (
+        <form
+          onSubmit={handleSettleSubmit}
+          className="rounded-2xl bg-slate-50 dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 p-3.5 space-y-3"
+        >
+          {/* Amount Picker + Quick Advance Chips */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                {t.paymentAmount}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {[100, 500, 1000].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setAmountInput(String(preset))}
+                    className="px-2.5 py-1 rounded-full bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold"
+                  >
+                    ₹{preset}
+                  </button>
+                ))}
+                {payable > 0 && (
                   <button
                     type="button"
                     onClick={() => setAmountInput(String(payable))}
@@ -287,21 +294,22 @@ export function CodWalletSettlementCard({
                   >
                     {t.payFullCodBtn} (₹{payable})
                   </button>
-                </div>
-                <div className="relative">
-                  <IndianRupee className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="number"
-                    min="1"
-                    max={payable}
-                    step="0.01"
-                    required
-                    value={amountInput}
-                    onChange={(e) => setAmountInput(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-emerald-800 bg-white dark:bg-[#102016] text-sm font-extrabold"
-                  />
-                </div>
+                )}
               </div>
+            </div>
+            <div className="relative">
+              <IndianRupee className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                required
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-emerald-800 bg-white dark:bg-[#102016] text-sm font-extrabold"
+              />
+            </div>
+          </div>
 
               {/* 3 Digital Payment Channels (Zomato Style) */}
               <div className="grid grid-cols-3 gap-1.5">
@@ -459,8 +467,6 @@ export function CodWalletSettlementCard({
               </button>
             </form>
           )}
-        </>
-      )}
 
       {/* COD Settlement History */}
       {settlements.length > 0 && (

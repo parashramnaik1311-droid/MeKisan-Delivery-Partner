@@ -60,11 +60,9 @@ export async function POST(request: Request) {
   if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
     return NextResponse.json({ error: "Enter a valid settlement amount" }, { status: 400 });
   }
-  if (currentWallet.payableToCompany <= 0) {
-    return NextResponse.json({ error: "No pending COD cash payable right now." }, { status: 400 });
-  }
 
-  const settleAmount = Math.min(requestedAmount, currentWallet.payableToCompany);
+  const settleAmount = requestedAmount;
+  const isAdvance = currentWallet.payableToCompany <= 0 || settleAmount > currentWallet.payableToCompany;
   const validMethods = new Set<CodSettlementMethod>([
     "upi",
     "net_banking",
@@ -96,7 +94,9 @@ export async function POST(request: Request) {
     payment_method: method,
     payment_gateway: gateway,
     reference_id: referenceId,
-    note: `Online COD settlement via ${gateway}`,
+    note: isAdvance
+      ? `Advance / COD settlement via ${gateway}`
+      : `Online COD settlement via ${gateway}`,
   });
 
   const updatedWallet = await computeCodWalletState(supabase, partner);

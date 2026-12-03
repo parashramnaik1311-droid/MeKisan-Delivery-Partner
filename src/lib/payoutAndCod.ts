@@ -340,13 +340,21 @@ export async function computeCodWalletState(
     .select("id, order_code, total_amount, payment_collected, payment_method, status, delivery_status")
     .eq("delivery_partner_id", partner.id)
     .eq("delivery_mode", "delivery")
-    .eq("payment_method", "cash")
-    .eq("payment_collected", true)
+    .in("payment_method", ["cash", "cod"])
     .or("order_code.is.null,order_code.not.like.ENQ-%");
 
   const validCashOrders = (cashOrders ?? []).filter((o) => {
     const code = o.order_code?.trim().toUpperCase();
-    return (!code || !code.startsWith("ENQ-")) && o.status !== "cancelled" && o.status !== "rejected";
+    const isCollectedOrDelivered =
+      Boolean(o.payment_collected) ||
+      o.status === "delivered" ||
+      o.delivery_status === "delivered";
+    return (
+      isCollectedOrDelivered &&
+      (!code || !code.startsWith("ENQ-")) &&
+      o.status !== "cancelled" &&
+      o.status !== "rejected"
+    );
   });
 
   const codCashCollected = Math.round(
@@ -363,6 +371,10 @@ export async function computeCodWalletState(
   const payableToCompany = Math.max(
     0,
     Math.round((codCashCollected - codCashSettled) * 100) / 100
+  );
+  const advanceCredit = Math.max(
+    0,
+    Math.round((codCashSettled - codCashCollected) * 100) / 100
   );
 
   const defaultTierLimit = (partner.completed_deliveries ?? 0) >= 25 ? 2000 : 1500;
@@ -381,7 +393,8 @@ export async function computeCodWalletState(
     codCashCollected,
     codCashSettled,
     payableToCompany,
-    walletBalanceSigned: payableToCompany > 0 ? -payableToCompany : 0,
+    advanceCredit,
+    walletBalanceSigned: payableToCompany > 0 ? -payableToCompany : advanceCredit,
     codCashLimit,
     limitUsagePct,
     isLimitExceeded,
