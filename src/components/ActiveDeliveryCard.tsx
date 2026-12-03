@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   AlertTriangle,
   Banknote,
   CheckCircle2,
+  Clock,
   KeyRound,
   Loader2,
   MapPin,
@@ -15,6 +16,8 @@ import {
   Phone,
   QrCode,
   Radio,
+  RefreshCw,
+  ShieldCheck,
   Truck,
   X,
   XCircle,
@@ -24,7 +27,6 @@ import { BuyerQrPaymentCard } from "./BuyerQrPaymentCard";
 import { DirectionRouteMap } from "./DirectionRouteMap";
 import { KycDocUpload } from "./KycDocUpload";
 import { buildGoogleMapsDirectionsUrl, buildWhatsAppUrl } from "@/lib/geo";
-import { COMPANY_PAYEE_NAME, COMPANY_UPI_ID } from "@/lib/company";
 import type { DeliveryOrder, OrderItem, OrderTrackingEvent } from "@/lib/types";
 
 function formatItemLabel(item: OrderItem): string {
@@ -65,9 +67,24 @@ export function ActiveDeliveryCard({
   const [otpError, setOtpError] = useState<string | null>(null);
   const [localOtpVerified, setLocalOtpVerified] = useState(Boolean(order.otp_verified));
   const [orderIdInput, setOrderIdInput] = useState(order.order_code || "");
-  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [qrUrl, setQrUrl] = useState<string | null>(order.razorpay_qr_image_url ?? null);
+  const [qrId, setQrId] = useState<string | null>(order.razorpay_qr_id ?? null);
+  const [qrExpiresAt, setQrExpiresAt] = useState<string | null>(
+    order.razorpay_qr_expires_at ?? null
+  );
+  const [qrCountdownSec, setQrCountdownSec] = useState<number>(0);
+  const [qrGenerating, setQrGenerating] = useState(false);
+  const [qrChecking, setQrChecking] = useState(false);
+  const [qrPaymentId, setQrPaymentId] = useState<string | null>(
+    order.razorpay_payment_id || order.payment_reference || null
+  );
+  const [qrPaidJustNow, setQrPaidJustNow] = useState(false);
   const [qrError, setQrError] = useState<string | null>(null);
-  const [localPaid, setLocalPaid] = useState(Boolean(order.payment_collected));
+  const [localPaid, setLocalPaid] = useState(
+    Boolean(
+      order.payment_collected || String(order.payment_status || "").toUpperCase() === "PAID"
+    )
+  );
   const [showQrModal, setShowQrModal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelChoice, setCancelChoice] = useState(PARTNER_CANCEL_REASONS[0].code);
@@ -199,7 +216,141 @@ export function ActiveDeliveryCard({
     order.delivery_status === "out_for_delivery";
   const isOutForDelivery = order.delivery_status === "out_for_delivery";
   const isOtpVerified = localOtpVerified || Boolean(order.otp_verified);
-  const isPaymentCollected = localPaid || Boolean(order.payment_collected);
+  const isPaymentCollected =
+    localPaid ||
+    Boolean(order.payment_collected) ||
+    String(order.payment_status || "").toUpperCase() === "PAID";
+
+  const markOrderPaidRealtime = useCallback(
+    (resolvedPaymentId: string | null, method = "COD_UPI_QR") => {
+      setLocalPaid((already) => {
+        if (!already) {
+          setQrPaidJustNow(true);
+          showToast({
+            title: "Payment Received ✓",
+            body: "रक्कम Me-Kisan OS कंपनी खात्यात जमा झाली आहे! आता Drop-off फोटो अपलोड करून Delivered अपडेट करा.",
+            type: "info",
+          });
+        }
+        return true;
+      });
+      setQrError(null);
+      if (resolvedPaymentId) setQrPaymentId(resolvedPaymentId);
+      onUpdated({
+        ...order,
+        payment_collected: true,
+        payment_status: "PAID",
+        payment_method: method,
+        razorpay_payment_id: resolvedPaymentId || order.razorpay_payment_id,
+        payment_reference: resolvedPaymentId || order.payment_reference,
+        payment_collected_at: order.payment_collected_at || new Date().toISOString(),
+      });
+    },
+    [onUpdated, order, showToast]
+  );
+
+  // Sync QR countdown clock
+  useEffect(() => {
+    if (!qrExpiresAt || isPaymentCollected) {
+      setQrCountdownSec(0);
+      return;
+    }
+    const tick = () => {
+      const diff = Math.floor((new Date(qrExpiresAt).getTime() - Date.now()) / 1000);
+      setQrCountdownSec(Math.max(0, diff));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [qrExpiresAt, isPaymentCollected]);
+
+  const checkInlineQrStatus = useCallback(
+    async (silent = true) => {
+      if (isPaymentCollected) return;
+      if (!silent) setQrChecking(true);
+      try {
+        const qs = new URLSearchParams({ orderId: order.id });
+        if (qrId) qs.set("qrId", qrId);
+        const res = await authFetch(`/api/razorpay/create-qr?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const data = (await res.json()) as {
+          paymentStatus?: string;
+          paymentCollected?: boolean;
+          paymentId?: string | null;
+          paymentMethod?: string;
+        };
+        if (
+          res.ok &&
+          (data.paymentCollected || String(data.paymentStatus || "").toUpperCase() === "PAID")
+        ) {
+          markOrderPaidRealtime(data.paymentId ?? null, data.paymentMethod || "COD_UPI_QR");
+        } else if (!silent) {
+          showToast({
+            title: "Waiting for UPI Payment",
+            body: "Payment still pending. Ask buyer to complete UPI scan.",
+            type: "info",
+          });
+        }
+      } catch {
+        // Silent retry on next poll
+      } finally {
+        if (!silent) setQrChecking(false);
+      }
+    },
+    [authFetch, isPaymentCollected, markOrderPaidRealtime, order.id, qrId, showToast]
+  );
+
+  // Supabase Realtime postgres_changes + 3.5s Razorpay poll during Step B2
+  useEffect(() => {
+    if (!isOutForDelivery || !isOtpVerified || isPaymentCollected) return;
+
+    const supabase = getSupabaseBrowserClient();
+    const channel = supabase
+      .channel(`active_order_qr:${order.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "orders",
+          filter: `id=eq.${order.id}`,
+        },
+        (payload) => {
+          const row = payload.new as Record<string, unknown> | undefined;
+          if (!row) return;
+          const paid =
+            String(row.payment_status || "").toUpperCase() === "PAID" ||
+            row.payment_collected === true;
+          if (paid) {
+            markOrderPaidRealtime(
+              String(row.razorpay_payment_id || row.payment_reference || "") || null,
+              String(row.payment_method || "COD_UPI_QR")
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    const pollId = qrUrl
+      ? window.setInterval(() => {
+          void checkInlineQrStatus(true);
+        }, 3500)
+      : null;
+
+    return () => {
+      if (pollId) window.clearInterval(pollId);
+      void supabase.removeChannel(channel);
+    };
+  }, [
+    isOutForDelivery,
+    isOtpVerified,
+    isPaymentCollected,
+    order.id,
+    qrUrl,
+    checkInlineQrStatus,
+    markOrderPaidRealtime,
+  ]);
 
   const runAction = async (
     action:
@@ -372,24 +523,35 @@ export function ActiveDeliveryCard({
       setQrError(`Order ID जुळत नाही (${expected} टाका).`);
       return;
     }
+    setQrGenerating(true);
     try {
-      const QRCode = (await import("qrcode")).default;
-      const targetUpi = COMPANY_UPI_ID;
-      const amt = Math.max(1, Number(order.total_amount ?? 0));
-      const payee = COMPANY_PAYEE_NAME;
-      const upiUri = `upi://pay?pa=${encodeURIComponent(targetUpi)}&pn=${encodeURIComponent(
-        payee
-      )}&am=${amt.toFixed(2)}&cu=INR&tn=${encodeURIComponent(
-        `MeKisan Order ${entered}`
-      )}&tr=${encodeURIComponent(entered)}`;
-      const url = await QRCode.toDataURL(upiUri, {
-        width: 240,
-        margin: 2,
-        color: { dark: "#14532D", light: "#FFFFFF" },
+      const res = await authFetch("/api/razorpay/create-qr", {
+        method: "POST",
+        body: JSON.stringify({ orderId: order.id }),
       });
-      setQrUrl(url);
+      const data = (await res.json()) as {
+        qrId?: string;
+        imageUrl?: string;
+        expiresAt?: string;
+        alreadyPaid?: boolean;
+        paymentId?: string | null;
+        error?: string;
+      };
+      if (res.status === 409 && data.alreadyPaid) {
+        markOrderPaidRealtime(data.paymentId ?? null, "COD_UPI_QR");
+        return;
+      }
+      if (!res.ok || !data.imageUrl || !data.qrId) {
+        setQrError(data.error || "Could not generate Razorpay QR code");
+        return;
+      }
+      setQrUrl(data.imageUrl);
+      setQrId(data.qrId);
+      setQrExpiresAt(data.expiresAt || null);
     } catch {
-      setQrError("Could not generate QR code");
+      setQrError("Network error while creating Razorpay Dynamic QR");
+    } finally {
+      setQrGenerating(false);
     }
   };
 
@@ -884,10 +1046,15 @@ export function ActiveDeliveryCard({
                         />
                         <button
                           type="button"
+                          disabled={qrGenerating}
                           onClick={() => void handleGenerateInlineQr()}
-                          className="px-3 py-2 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black flex items-center gap-1 shrink-0"
+                          className="px-3 py-2 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black flex items-center gap-1 shrink-0 disabled:opacity-60"
                         >
-                          <QrCode className="w-3.5 h-3.5" />
+                          {qrGenerating ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <QrCode className="w-3.5 h-3.5" />
+                          )}
                           <span>Generate QR</span>
                         </button>
                       </div>
@@ -895,36 +1062,60 @@ export function ActiveDeliveryCard({
                         <p className="text-[11px] text-red-600 font-bold">{qrError}</p>
                       )}
                       {qrUrl && (
-                        <div className="flex flex-col items-center gap-2 rounded-2xl bg-slate-50 dark:bg-[#0a160f] p-3 border border-emerald-200 dark:border-emerald-800">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={qrUrl}
-                            alt="UPI Payment QR"
-                            className="w-44 h-44 rounded-xl bg-white p-1.5 shadow"
-                          />
-                          <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 text-center">
-                            कंपनीच्या QR वर ₹{order.total_amount ?? 0} भरण्यास सांगा ({COMPANY_UPI_ID})
-                          </p>
-                          <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 text-center">
-                            {COMPANY_PAYEE_NAME} • तुमचे डिलिव्हरी चार्जेस Admin Panel द्वारे ऑटो-क्रेडिट होतील
-                          </p>
+                        <div className="flex flex-col items-center gap-2.5 rounded-2xl bg-gradient-to-b from-emerald-50 to-white dark:from-emerald-950/60 dark:to-[#0a160f] p-3.5 border-2 border-emerald-300 dark:border-emerald-700">
+                          <div className="w-full flex items-center justify-between text-[11px] font-black text-emerald-900 dark:text-emerald-200">
+                            <span className="inline-flex items-center gap-1">
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-[#FDD835]" />
+                              Me-Kisan OS Official Razorpay QR
+                            </span>
+                            {qrExpiresAt && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200 font-mono text-[10px]">
+                                <Clock className="w-3 h-3" />
+                                {qrCountdownSec > 0
+                                  ? `${String(Math.floor(qrCountdownSec / 60)).padStart(
+                                      2,
+                                      "0"
+                                    )}:${String(qrCountdownSec % 60).padStart(2, "0")}`
+                                  : "Expired"}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="rounded-2xl bg-white p-2 shadow border border-slate-100">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={qrUrl}
+                              alt="Me-Kisan OS Razorpay Dynamic UPI QR"
+                              className="w-48 h-48 rounded-xl object-contain"
+                            />
+                          </div>
+
+                          <div className="text-center space-y-0.5">
+                            <p className="text-sm font-black text-emerald-950 dark:text-white">
+                              ₹{Number(order.total_amount ?? 0).toFixed(2)} • Single-use Fixed UPI
+                            </p>
+                            <p className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              ग्राहकाने स्कॅन करून पेमेंट केल्यास रक्कम थेट कंपनी खात्यात जमा होईल व मेसेज ऑटो-दिसेल
+                            </p>
+                          </div>
+
+                          <div className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3 py-1.5 text-[10.5px] font-bold text-amber-900 dark:text-amber-200">
+                            <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+                            <span>Waiting for live Razorpay confirmation...</span>
+                          </div>
+
                           <button
                             type="button"
-                            disabled={busyAction !== null}
-                            onClick={() =>
-                              runAction("collect_payment", {
-                                paymentMethod: "upi_qr",
-                                orderCode: orderIdInput,
-                              })
-                            }
-                            className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow disabled:opacity-60"
+                            disabled={qrChecking || busyAction !== null}
+                            onClick={() => void checkInlineQrStatus(false)}
+                            className="w-full py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow disabled:opacity-60"
                           >
-                            {busyAction === "collect_payment" ? (
+                            {qrChecking ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
                             ) : (
-                              <CheckCircle2 className="w-4 h-4" />
+                              <RefreshCw className="w-4 h-4" />
                             )}
-                            <span>QR Payment Success ✓</span>
+                            <span>Check Payment Status</span>
                           </button>
                         </div>
                       )}
@@ -932,12 +1123,32 @@ export function ActiveDeliveryCard({
                   ) : (
                     /* Step B3: Final Mark Delivered ONLY after OTP + Payment + Drop-Off Photo Proof */
                     <div className="space-y-2.5">
+                      {(qrPaidJustNow || order.payment_method === "COD_UPI_QR") && (
+                        <div className="rounded-xl bg-emerald-600 text-white px-3 py-2.5 shadow-sm flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <CheckCircle2 className="w-5 h-5 text-[#FDD835] shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-xs font-black leading-tight">
+                                पेमेंट कंपनी खात्यात जमा झाले ✓
+                              </p>
+                              <p className="text-[10px] font-semibold text-emerald-100 truncate">
+                                Payment Received in Me-Kisan OS Company Account
+                                {qrPaymentId ? ` • ${qrPaymentId}` : ""}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-xs font-black text-[#FDD835] shrink-0">
+                            ₹{order.total_amount ?? 0}
+                          </span>
+                        </div>
+                      )}
+
                       <div className="rounded-xl bg-emerald-100 dark:bg-emerald-950/60 px-3 py-2 text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center justify-between">
                         <span>
                           OTP Verified ✓ •{" "}
-                          {order.payment_method === "cash"
+                          {order.payment_method === "cash" || order.payment_method === "COD_CASH"
                             ? "Cash Received ✓"
-                            : "Online / QR Paid ✓"}
+                            : "Company Account UPI Paid ✓"}
                         </span>
                         <span>₹{order.total_amount ?? 0}</span>
                       </div>

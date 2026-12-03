@@ -7,7 +7,7 @@ const PARTNER_CLAUSES = {
   en: [
     {
       title: "1. Mandatory KYC Approval Gate",
-      body: "Partners cannot go Online until mandatory documents—Aadhaar (Front & Back), PAN Card, Driving License, Vehicle RC, and Live Selfie—are uploaded and approved as VERIFIED by Admin. Vehicle Insurance is optional.",
+      body: "Partners cannot go Online until mandatory documents—Aadhaar (Front & Back), PAN Card, Driving License (DL), and Live Selfie—are uploaded and approved as VERIFIED by Admin.",
     },
     {
       title: "2. Anti-Proxy Device Lock & Selfie Check",
@@ -29,7 +29,7 @@ const PARTNER_CLAUSES = {
   mr: [
     {
       title: "१. अनिवार्य KYC पडताळणी (VERIFIED नंतरच Online)",
-      body: "आधार कार्ड (पुढे व मागे), पॅन कार्ड (PAN), ड्रायव्हिंग लायसन्स (DL), वाहन RC आणि लाइव्ह सेल्फी अपलोड करून अ‍ॅडमिनकडून VERIFIED मंजुरी मिळेपर्यंत तुम्ही Online ड्युटी सुरू करू शकणार नाही. वाहन इन्शुरन्स ऐच्छिक (Optional) आहे.",
+      body: "आधार कार्ड (पुढे व मागे), पॅन कार्ड (PAN), ड्रायव्हिंग लायसन्स (DL) आणि लाइव्ह सेल्फी अपलोड करून अ‍ॅडमिनकडून VERIFIED मंजुरी मिळेपर्यंत तुम्ही Online ड्युटी सुरू करू शकणार नाही.",
     },
     {
       title: "२. डिव्हाइस लॉक आणि दर ५ डिलिव्हरीनंतर लाइव्ह सेल्फी",

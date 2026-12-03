@@ -226,3 +226,130 @@ export async function initiateRazorpayXPayout(params: {
     status: data.status || "processing",
   };
 }
+
+export async function createRazorpayDynamicQr(params: {
+  orderId: string;
+  orderNumber: string;
+  deliveryPartnerId: string;
+  amountInr: number;
+  closeByUnix?: number;
+}): Promise<{
+  qrId: string;
+  imageUrl: string;
+  expiresAt: string;
+  closeByUnix: number;
+  amountInr: number;
+}> {
+  const cfg = getRazorpayConfig();
+  if (!cfg.configured || !cfg.keyId) {
+    throw new Error("Razorpay API credentials are not configured.");
+  }
+
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || "").trim();
+  const authHeader = `Basic ${Buffer.from(`${cfg.keyId}:${keySecret}`).toString("base64")}`;
+  const amountPaise = Math.round(Number(params.amountInr) * 100);
+  if (!Number.isFinite(amountPaise) || amountPaise < 100) {
+    throw new Error("Order amount must be at least ₹1.00 to generate a Razorpay QR.");
+  }
+
+  const closeByUnix = params.closeByUnix ?? Math.floor(Date.now() / 1000) + 15 * 60;
+  const res = await fetch("https://api.razorpay.com/v1/payments/qr_codes", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: authHeader,
+    },
+    body: JSON.stringify({
+      type: "upi_qr",
+      name: "Me-Kisan OS",
+      usage: "single_use",
+      fixed_amount: true,
+      payment_amount: amountPaise,
+      description: `Me-Kisan OS • Order #${params.orderNumber}`,
+      close_by: closeByUnix,
+      notes: {
+        brand: "Me-Kisan OS",
+        order_id: params.orderId,
+        order_number: params.orderNumber,
+        delivery_partner_id: params.deliveryPartnerId,
+      },
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    id?: string;
+    image_url?: string;
+    close_by?: number;
+    error?: { description?: string };
+  };
+
+  if (!res.ok || !data?.id || !data?.image_url) {
+    throw new Error(data?.error?.description || `Razorpay QR creation failed (${res.status})`);
+  }
+
+  const resolvedCloseBy = Number(data.close_by || closeByUnix);
+  return {
+    qrId: data.id,
+    imageUrl: data.image_url,
+    expiresAt: new Date(resolvedCloseBy * 1000).toISOString(),
+    closeByUnix: resolvedCloseBy,
+    amountInr: Number((amountPaise / 100).toFixed(2)),
+  };
+}
+
+export async function fetchRazorpayQrStatus(qrId: string): Promise<{
+  paid: boolean;
+  paymentId: string | null;
+  status: string;
+  paymentsCountReceived: number;
+  amountReceivedInr: number;
+}> {
+  const cfg = getRazorpayConfig();
+  if (!cfg.configured || !cfg.keyId || !qrId) {
+    return {
+      paid: false,
+      paymentId: null,
+      status: "unknown",
+      paymentsCountReceived: 0,
+      amountReceivedInr: 0,
+    };
+  }
+
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || "").trim();
+  const authHeader = `Basic ${Buffer.from(`${cfg.keyId}:${keySecret}`).toString("base64")}`;
+
+  const [qrRes, paymentsRes] = await Promise.all([
+    fetch(`https://api.razorpay.com/v1/payments/qr_codes/${encodeURIComponent(qrId)}`, {
+      headers: { Authorization: authHeader },
+      signal: AbortSignal.timeout(8000),
+    }),
+    fetch(`https://api.razorpay.com/v1/payments/qr_codes/${encodeURIComponent(qrId)}/payments`, {
+      headers: { Authorization: authHeader },
+      signal: AbortSignal.timeout(8000),
+    }),
+  ]);
+
+  const qrData = (await qrRes.json().catch(() => ({}))) as {
+    status?: string;
+    payments_count_received?: number;
+    payments_amount_received?: number;
+  };
+  const payList = (await paymentsRes.json().catch(() => ({}))) as {
+    items?: Array<{ id?: string; status?: string; amount?: number }>;
+  };
+
+  const capturedPayment = (payList.items ?? []).find(
+    (item) => item.status === "captured" || item.status === "authorized"
+  );
+  const count = Number(qrData.payments_count_received ?? 0);
+  const paid = Boolean(capturedPayment?.id) || count > 0;
+
+  return {
+    paid,
+    paymentId: capturedPayment?.id || null,
+    status: String(qrData.status || "active"),
+    paymentsCountReceived: count,
+    amountReceivedInr: Number(((Number(qrData.payments_amount_received ?? 0)) / 100).toFixed(2)),
+  };
+}

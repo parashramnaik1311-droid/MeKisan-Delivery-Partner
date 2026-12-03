@@ -88,10 +88,6 @@ export default function ProfilePage() {
   );
   const [panUrl, setPanUrl] = useState<string | null>(partner?.pan_url ?? null);
   const [dlUrl, setDlUrl] = useState<string | null>(partner?.dl_url ?? null);
-  const [rcUrl, setRcUrl] = useState<string | null>(partner?.rc_url ?? null);
-  const [insuranceUrl, setInsuranceUrl] = useState<string | null>(
-    partner?.insurance_url ?? null
-  );
   const [selfieUrl, setSelfieUrl] = useState<string | null>(
     partner?.selfie_url ?? null
   );
@@ -145,8 +141,6 @@ export default function ProfilePage() {
     setAadhaarBackUrl(partner.aadhaar_back_url ?? null);
     setPanUrl(partner.pan_url ?? null);
     setDlUrl(partner.dl_url ?? null);
-    setRcUrl(partner.rc_url ?? null);
-    setInsuranceUrl(partner.insurance_url ?? null);
     setSelfieUrl(partner.selfie_url ?? null);
     setBankAccountHolder(partner.bank_account_holder || partner.full_name || "");
     setBankIfsc(partner.bank_ifsc || "");
@@ -169,8 +163,6 @@ export default function ProfilePage() {
         aadhaar_back_url: aadhaarBackUrl,
         pan_url: panUrl,
         dl_url: dlUrl,
-        rc_url: rcUrl,
-        insurance_url: insuranceUrl,
         selfie_url: selfieUrl,
         bank_account_holder: bankAccountHolder.trim(),
         bank_ifsc: bankIfsc.trim().toUpperCase(),
@@ -637,19 +629,6 @@ export default function ProfilePage() {
                 label="Driving License (DL)"
                 value={dlUrl}
                 onChange={setDlUrl}
-              />
-              <KycDocUpload
-                kind="vehicle_rc"
-                label="Vehicle RC Book"
-                value={rcUrl}
-                onChange={setRcUrl}
-              />
-              <KycDocUpload
-                kind="insurance"
-                label="Vehicle Insurance"
-                value={insuranceUrl}
-                onChange={setInsuranceUrl}
-                required={false}
               />
             </div>
 

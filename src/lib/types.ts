@@ -143,9 +143,14 @@ export interface DeliveryOrder {
   partner_lat: number | null;
   partner_lng: number | null;
   payment_collected?: boolean;
-  payment_method?: string | null;
+  payment_method?: "ONLINE_PREPAID" | "COD_CASH" | "COD_UPI_QR" | string | null;
+  payment_status?: "PENDING" | "PAID" | "FAILED" | string | null;
   payment_collected_at?: string | null;
   payment_reference?: string | null;
+  razorpay_qr_id?: string | null;
+  razorpay_qr_image_url?: string | null;
+  razorpay_qr_expires_at?: string | null;
+  razorpay_payment_id?: string | null;
   otp_verified?: boolean;
   otp_verified_at?: string | null;
   offered_partner_id?: string | null;

@@ -1,17 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import QRCode from "qrcode";
+import { useCallback, useEffect, useState } from "react";
 import {
+  Banknote,
   CheckCircle2,
+  Clock,
   IndianRupee,
   Loader2,
   QrCode,
+  RefreshCw,
   Search,
+  ShieldCheck,
   X,
 } from "lucide-react";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useApp } from "./AppProvider";
-import { COMPANY_PAYEE_NAME, COMPANY_UPI_ID } from "@/lib/company";
 import type { DeliveryOrder } from "@/lib/types";
 
 interface BuyerQrPaymentCardProps {
@@ -20,34 +23,11 @@ interface BuyerQrPaymentCardProps {
   onClose?: () => void;
 }
 
-async function buildQrDataUrl(
-  code: string,
-  amtStr: string,
-  targetUpi: string,
-  payeeName: string
-): Promise<string | null> {
-  const cleanCode = code.trim().toUpperCase();
-  const amount = Number(amtStr);
-  if (!cleanCode || !Number.isFinite(amount) || amount <= 0 || !targetUpi.trim()) {
-    return null;
-  }
-
-  const upiUri = `upi://pay?pa=${encodeURIComponent(
-    targetUpi.trim()
-  )}&pn=${encodeURIComponent(payeeName)}&am=${amount.toFixed(
-    2
-  )}&cu=INR&tn=${encodeURIComponent(
-    `MeKisan Order ${cleanCode}`
-  )}&tr=${encodeURIComponent(cleanCode)}`;
-
-  return QRCode.toDataURL(upiUri, {
-    width: 280,
-    margin: 2,
-    color: {
-      dark: "#14532D",
-      light: "#FFFFFF",
-    },
-  });
+function formatCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
 export function BuyerQrPaymentCard({
@@ -55,275 +35,514 @@ export function BuyerQrPaymentCard({
   onPaymentCollected,
   onClose,
 }: BuyerQrPaymentCardProps) {
-  const { t, authFetch, showToast } = useApp();
-
+  const { authFetch, showToast } = useApp();
   const [orderCode, setOrderCode] = useState(initialOrder?.order_code || "");
   const [matchedOrder, setMatchedOrder] = useState<DeliveryOrder | null>(initialOrder);
-  const [amountInput, setAmountInput] = useState(
-    initialOrder?.total_amount ? String(initialOrder.total_amount) : ""
+  const [qrImageUrl, setQrImageUrl] = useState<string | null>(
+    initialOrder?.razorpay_qr_image_url ?? null
   );
-  const upiId = COMPANY_UPI_ID;
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qrId, setQrId] = useState<string | null>(initialOrder?.razorpay_qr_id ?? null);
+  const [qrExpiresAt, setQrExpiresAt] = useState<string | null>(
+    initialOrder?.razorpay_qr_expires_at ?? null
+  );
+  const [countdownSec, setCountdownSec] = useState<number>(0);
   const [lookingUp, setLookingUp] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [confirmingCash, setConfirmingCash] = useState(false);
+  const [paidConfirmed, setPaidConfirmed] = useState(
+    Boolean(
+      initialOrder?.payment_collected ||
+        String(initialOrder?.payment_status || "").toUpperCase() === "PAID"
+    )
+  );
+  const [paymentId, setPaymentId] = useState<string | null>(
+    initialOrder?.razorpay_payment_id || initialOrder?.payment_reference || null
+  );
 
-  const payeeName = COMPANY_PAYEE_NAME;
-
-  // Auto-generate when initialized with an active order (ALWAYS Company Official QR)
+  // Sync if parent passes an updated initialOrder
   useEffect(() => {
-    const code = initialOrder?.order_code;
-    const total = initialOrder?.total_amount;
-    if (!code || !total) return;
-
-    let active = true;
-    buildQrDataUrl(code, String(total), COMPANY_UPI_ID, payeeName)
-      .then((url) => {
-        if (active) setQrDataUrl(url);
-      })
-      .catch(() => {
-        if (active) setQrDataUrl(null);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [initialOrder?.order_code, initialOrder?.total_amount, payeeName]);
-
-  const generateQrCode = async (code: string, amtStr: string, targetUpi: string) => {
-    setGenerating(true);
-    try {
-      const url = await buildQrDataUrl(code, amtStr, targetUpi, payeeName);
-      setQrDataUrl(url);
-    } catch {
-      setQrDataUrl(null);
-    } finally {
-      setGenerating(false);
+    if (!initialOrder) return;
+    setMatchedOrder(initialOrder);
+    if (initialOrder.order_code) setOrderCode(initialOrder.order_code);
+    if (initialOrder.razorpay_qr_image_url) setQrImageUrl(initialOrder.razorpay_qr_image_url);
+    if (initialOrder.razorpay_qr_id) setQrId(initialOrder.razorpay_qr_id);
+    if (initialOrder.razorpay_qr_expires_at) setQrExpiresAt(initialOrder.razorpay_qr_expires_at);
+    const isPaid =
+      Boolean(initialOrder.payment_collected) ||
+      String(initialOrder.payment_status || "").toUpperCase() === "PAID";
+    setPaidConfirmed(isPaid);
+    if (initialOrder.razorpay_payment_id || initialOrder.payment_reference) {
+      setPaymentId(initialOrder.razorpay_payment_id || initialOrder.payment_reference || null);
     }
-  };
+  }, [initialOrder]);
 
-  const handleLookupOrder = async () => {
-    const clean = orderCode.trim();
-    if (!clean) return;
-    setLookingUp(true);
-    try {
-      const res = await authFetch(
-        `/api/deliveries?orderCode=${encodeURIComponent(clean)}`,
-        { cache: "no-store" }
-      );
-      const data = await res.json();
-      if (res.ok && data.order) {
-        const ord = data.order as DeliveryOrder;
-        setMatchedOrder(ord);
-        const amt = ord.total_amount ? String(ord.total_amount) : amountInput;
-        setAmountInput(amt);
-        if (amt) {
-          await generateQrCode(ord.order_code || clean, amt, upiId);
-        }
-      } else {
-        setMatchedOrder(null);
-        if (amountInput) {
-          await generateQrCode(clean, amountInput, upiId);
-        } else {
+  // Live expiry countdown
+  useEffect(() => {
+    if (!qrExpiresAt || paidConfirmed) {
+      setCountdownSec(0);
+      return;
+    }
+    const updateTimer = () => {
+      const diff = Math.floor((new Date(qrExpiresAt).getTime() - Date.now()) / 1000);
+      setCountdownSec(Math.max(0, diff));
+    };
+    updateTimer();
+    const timer = window.setInterval(updateTimer, 1000);
+    return () => window.clearInterval(timer);
+  }, [qrExpiresAt, paidConfirmed]);
+
+  const markConfirmedPaid = useCallback(
+    (resolvedPaymentId: string | null, method = "COD_UPI_QR") => {
+      setPaidConfirmed((already) => {
+        if (!already) {
           showToast({
-            title: t.appName,
-            body: "Order not found — enter amount manually to generate QR.",
+            title: "Payment Received ✓",
+            body: "ग्राहकाचे पेमेंट Me-Kisan OS कंपनी खात्यात जमा झाले आहे! आता ऑर्डर Delivered अपडेट करा.",
             type: "info",
           });
         }
+        return true;
+      });
+      if (resolvedPaymentId) setPaymentId(resolvedPaymentId);
+      setMatchedOrder((prev) => {
+        if (!prev) return prev;
+        const nextOrder: DeliveryOrder = {
+          ...prev,
+          payment_collected: true,
+          payment_status: "PAID",
+          payment_method: method,
+          razorpay_payment_id: resolvedPaymentId || prev.razorpay_payment_id,
+          payment_reference: resolvedPaymentId || prev.payment_reference,
+          payment_collected_at: new Date().toISOString(),
+        };
+        onPaymentCollected?.(nextOrder);
+        return nextOrder;
+      });
+    },
+    [onPaymentCollected, showToast]
+  );
+
+  // Supabase Realtime + Polling for instant payment confirmation
+  const checkLiveQrStatus = useCallback(
+    async (silent = true) => {
+      if (!matchedOrder?.id || paidConfirmed) return;
+      if (!silent) setCheckingStatus(true);
+      try {
+        const qs = new URLSearchParams({ orderId: matchedOrder.id });
+        if (qrId) qs.set("qrId", qrId);
+        const res = await authFetch(`/api/razorpay/create-qr?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const data = (await res.json()) as {
+          paymentStatus?: string;
+          paymentCollected?: boolean;
+          paymentId?: string | null;
+          paymentMethod?: string;
+          error?: string;
+        };
+        if (
+          res.ok &&
+          (data.paymentCollected || String(data.paymentStatus || "").toUpperCase() === "PAID")
+        ) {
+          markConfirmedPaid(data.paymentId ?? null, data.paymentMethod || "COD_UPI_QR");
+        } else if (!silent) {
+          showToast({
+            title: "Awaiting Payment",
+            body: "Payment not received yet. Ask customer to complete UPI scan.",
+            type: "info",
+          });
+        }
+      } catch {
+        // Silent poll retry on next tick
+      } finally {
+        if (!silent) setCheckingStatus(false);
       }
+    },
+    [authFetch, markConfirmedPaid, matchedOrder?.id, paidConfirmed, qrId, showToast]
+  );
+
+  useEffect(() => {
+    if (!matchedOrder?.id || paidConfirmed) return;
+
+    const supabase = getSupabaseBrowserClient();
+    const channel = supabase
+      .channel(`order_qr_payment:${matchedOrder.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "orders",
+          filter: `id=eq.${matchedOrder.id}`,
+        },
+        (payload) => {
+          const newRow = payload.new as Record<string, unknown> | undefined;
+          if (!newRow) return;
+          const isPaid =
+            String(newRow.payment_status || "").toUpperCase() === "PAID" ||
+            newRow.payment_collected === true;
+          if (isPaid) {
+            markConfirmedPaid(
+              String(newRow.razorpay_payment_id || newRow.payment_reference || "") || null,
+              String(newRow.payment_method || "COD_UPI_QR")
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    const pollId = qrImageUrl
+      ? window.setInterval(() => {
+          void checkLiveQrStatus(true);
+        }, 3500)
+      : null;
+
+    return () => {
+      if (pollId) window.clearInterval(pollId);
+      void supabase.removeChannel(channel);
+    };
+  }, [matchedOrder?.id, paidConfirmed, qrImageUrl, checkLiveQrStatus, markConfirmedPaid]);
+
+  const handleLookupOrder = async (codeOverride?: string) => {
+    const clean = (codeOverride ?? orderCode).trim().toUpperCase();
+    if (!clean) {
+      showToast({
+        title: "MeKisan Delivery",
+        body: "Enter Order Code (e.g. ORD-8821) first",
+        type: "error",
+      });
+      return null;
+    }
+    setLookingUp(true);
+    try {
+      const res = await authFetch(`/api/deliveries?orderCode=${encodeURIComponent(clean)}`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      const found: DeliveryOrder | undefined = data.matchedOrder || data.activeOrders?.[0];
+      if (!found) {
+        showToast({
+          title: "Order Not Found",
+          body: `No assigned delivery found for Order ${clean}`,
+          type: "error",
+        });
+        return null;
+      }
+      setMatchedOrder(found);
+      setOrderCode(found.order_code || clean);
+      setQrImageUrl(found.razorpay_qr_image_url ?? null);
+      setQrId(found.razorpay_qr_id ?? null);
+      setQrExpiresAt(found.razorpay_qr_expires_at ?? null);
+      const isPaid =
+        Boolean(found.payment_collected) ||
+        String(found.payment_status || "").toUpperCase() === "PAID";
+      setPaidConfirmed(isPaid);
+      setPaymentId(found.razorpay_payment_id || found.payment_reference || null);
+      return found;
+    } catch {
+      showToast({
+        title: "Lookup Error",
+        body: "Could not verify order code right now.",
+        type: "error",
+      });
+      return null;
     } finally {
       setLookingUp(false);
     }
   };
 
-  const handleGenerateClick = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await generateQrCode(orderCode, amountInput, upiId);
-  };
+  const handleGenerateDynamicQr = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    let targetOrder = matchedOrder;
+    const cleanInput = orderCode.trim().toUpperCase();
 
-  const handleMarkCollected = async () => {
-    if (!matchedOrder) {
-      showToast({
-        title: t.appName,
-        body: `${orderCode.toUpperCase()} • ₹${amountInput} ${t.paymentReceivedBadge}`,
-        type: "info",
-      });
-      return;
+    if (
+      !targetOrder ||
+      (cleanInput && targetOrder.order_code?.trim().toUpperCase() !== cleanInput)
+    ) {
+      targetOrder = await handleLookupOrder(cleanInput);
+      if (!targetOrder) return;
     }
 
-    setConfirming(true);
+    setGenerating(true);
+    try {
+      const res = await authFetch("/api/razorpay/create-qr", {
+        method: "POST",
+        body: JSON.stringify({ orderId: targetOrder.id }),
+      });
+      const data = (await res.json()) as {
+        qrId?: string;
+        imageUrl?: string;
+        expiresAt?: string;
+        amount?: number;
+        orderNumber?: string;
+        alreadyPaid?: boolean;
+        paymentId?: string | null;
+        error?: string;
+      };
+
+      if (res.status === 409 && data.alreadyPaid) {
+        markConfirmedPaid(data.paymentId ?? null, "COD_UPI_QR");
+        return;
+      }
+
+      if (!res.ok || !data.imageUrl || !data.qrId) {
+        showToast({
+          title: "QR Generation Failed",
+          body: data.error || "Could not create Razorpay Dynamic UPI QR.",
+          type: "error",
+        });
+        return;
+      }
+
+      setQrId(data.qrId);
+      setQrImageUrl(data.imageUrl);
+      setQrExpiresAt(data.expiresAt || null);
+      setMatchedOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              razorpay_qr_id: data.qrId,
+              razorpay_qr_image_url: data.imageUrl,
+              razorpay_qr_expires_at: data.expiresAt || null,
+              payment_method: "COD_UPI_QR",
+              payment_status: "PENDING",
+            }
+          : prev
+      );
+    } catch {
+      showToast({
+        title: "Network Error",
+        body: "Failed to contact Razorpay QR service.",
+        type: "error",
+      });
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleMarkCashCollected = async () => {
+    if (!matchedOrder) return;
+    setConfirmingCash(true);
     try {
       const res = await authFetch("/api/deliveries", {
         method: "PATCH",
         body: JSON.stringify({
           orderId: matchedOrder.id,
-          orderCode: orderCode.trim().toUpperCase(),
           action: "collect_payment",
-          paymentMethod: "upi_qr",
-          paymentReference: `QR-${(matchedOrder.order_code || orderCode).toUpperCase()}`,
+          orderCode: matchedOrder.order_code || orderCode.trim().toUpperCase(),
+          paymentMethod: "cash",
         }),
       });
       const data = await res.json();
-      if (res.ok && data.order) {
-        setMatchedOrder(data.order);
-        onPaymentCollected?.(data.order);
+      if (!res.ok) {
         showToast({
-          title: t.appName,
-          body: `${matchedOrder.order_code || ""} • ${t.paymentReceivedBadge}`,
-          type: "info",
-        });
-      } else {
-        showToast({
-          title: t.appName,
-          body: data.error || "Could not update payment status",
+          title: "Update Failed",
+          body: data.error || "Could not record cash collection.",
           type: "error",
         });
+        return;
       }
+      setPaidConfirmed(true);
+      if (data.order) {
+        setMatchedOrder(data.order);
+        onPaymentCollected?.(data.order);
+      }
+      showToast({
+        title: "Cash Recorded ✓",
+        body: "Cash collection recorded against your COD float limit.",
+        type: "info",
+      });
     } finally {
-      setConfirming(false);
+      setConfirmingCash(false);
     }
   };
 
+  const amountDisplay = Number(matchedOrder?.total_amount ?? 0);
+
   return (
-    <div className="rounded-[24px] bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800 shadow-lg p-4 space-y-3.5">
+    <div className="rounded-[24px] bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800/80 p-4 shadow-lg space-y-3">
+      {/* Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl mk-gradient text-white flex items-center justify-center">
-            <QrCode className="w-4 h-4 text-[#FDD835]" />
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
+            <QrCode className="w-5 h-5" />
           </div>
-          <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">
-            {t.collectPayment}
-          </h3>
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white leading-tight">
+              Me-Kisan OS • Razorpay Dynamic UPI QR
+            </h3>
+            <p className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+              Single-use fixed amount • Direct to Company Account
+            </p>
+          </div>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-full hover:bg-slate-100 dark:hover:bg-emerald-900/40"
+            aria-label="Close QR panel"
+            className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-emerald-950/60 text-slate-500"
           >
-            <X className="w-4 h-4 text-slate-500" />
+            <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      <form onSubmit={handleGenerateClick} className="space-y-2.5">
+      {/* Order Lookup / Selection */}
+      <form onSubmit={handleGenerateDynamicQr} className="space-y-2.5">
         <div className="flex gap-2">
           <input
             type="text"
-            required
-            placeholder={t.enterOrderNumber}
             value={orderCode}
             onChange={(e) => setOrderCode(e.target.value.toUpperCase())}
-            className="flex-1 px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono uppercase font-bold"
+            placeholder="Order Code (e.g. ORD-8821)"
+            className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono font-bold uppercase"
           />
           <button
             type="button"
-            disabled={lookingUp || !orderCode.trim()}
-            onClick={handleLookupOrder}
-            className="px-3.5 py-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold flex items-center gap-1.5 shrink-0"
+            disabled={lookingUp}
+            onClick={() => void handleLookupOrder()}
+            className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-emerald-950/70 text-slate-700 dark:text-emerald-200 text-xs font-bold flex items-center gap-1"
           >
             {lookingUp ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Search className="w-3.5 h-3.5" />
             )}
-            <span>{t.lookupOrder}</span>
+            <span>Find</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-              {t.paymentAmount}
-            </label>
-            <div className="relative">
-              <IndianRupee className="w-3.5 h-3.5 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="number"
-                min="1"
-                step="0.01"
-                required
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-extrabold"
-              />
+        {matchedOrder && (
+          <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-3 py-2 flex items-center justify-between text-[11px]">
+            <div>
+              <span className="font-extrabold text-emerald-900 dark:text-emerald-100">
+                #{matchedOrder.order_code || matchedOrder.id.slice(0, 8)} •{" "}
+                {matchedOrder.farmer_name || "Buyer"}
+              </span>
+              <p className="text-[10px] text-emerald-700 dark:text-emerald-400">
+                {matchedOrder.village} • {matchedOrder.items?.length ?? 0} items
+              </p>
             </div>
+            <span className="inline-flex items-center font-black text-emerald-900 dark:text-[#FDD835] text-sm">
+              <IndianRupee className="w-3.5 h-3.5" />
+              {amountDisplay.toFixed(2)}
+            </span>
           </div>
+        )}
 
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-              Company UPI QR
-            </label>
-            <div className="w-full px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-[#0a160f] text-[11px] font-mono font-bold text-emerald-800 dark:text-emerald-300 truncate">
-              {COMPANY_UPI_ID}
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="submit"
-          disabled={generating || !orderCode.trim() || !amountInput}
-          className="w-full py-2.5 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
-        >
-          {generating ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <QrCode className="w-4 h-4 text-[#FDD835]" />
-          )}
-          <span>{t.generateQr}</span>
-        </button>
+        {!paidConfirmed && (
+          <button
+            type="submit"
+            disabled={generating || !matchedOrder}
+            className="w-full py-2.5 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black shadow-sm active:scale-[0.99] transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            {generating ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <QrCode className="w-4 h-4" />
+            )}
+            <span>
+              {qrImageUrl ? "Refresh / View Razorpay QR" : "Generate Razorpay UPI QR"}
+            </span>
+          </button>
+        )}
       </form>
 
-      {qrDataUrl && (
-        <div className="rounded-2xl bg-emerald-50/70 dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 p-4 text-center space-y-2.5">
-          <p className="text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
-            {t.buyerScanQrTitle}
-          </p>
+      {/* Payment Confirmed Banner */}
+      {paidConfirmed && (
+        <div className="rounded-2xl bg-emerald-600 text-white p-4 shadow-md space-y-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-6 h-6 text-[#FDD835] shrink-0" />
+            <div>
+              <p className="text-sm font-black leading-tight">
+                Payment Received in Company Account ✓
+              </p>
+              <p className="text-[11px] font-semibold text-emerald-100">
+                रक्कम Me-Kisan OS कंपनी खात्यात यशस्वीरीत्या जमा झाली! आता ऑर्डर Delivered अपडेट करा.
+              </p>
+            </div>
+          </div>
+          <div className="rounded-xl bg-emerald-700/70 px-3 py-2 flex items-center justify-between text-[11px] font-bold">
+            <span>Amount Paid: ₹{amountDisplay.toFixed(2)}</span>
+            {paymentId && <span className="font-mono text-[#FDD835]">{paymentId}</span>}
+          </div>
+        </div>
+      )}
 
-          <div className="mx-auto w-52 h-52 rounded-2xl bg-white p-2.5 shadow-md flex items-center justify-center border border-emerald-100">
+      {/* Branded Razorpay Dynamic UPI QR Display */}
+      {!paidConfirmed && qrImageUrl && (
+        <div className="rounded-2xl bg-gradient-to-b from-emerald-50 to-white dark:from-emerald-950/60 dark:to-[#0a160f] p-4 flex flex-col items-center gap-2.5 border-2 border-emerald-300 dark:border-emerald-700 shadow-inner">
+          <div className="w-full flex items-center justify-between text-[11px] font-black text-emerald-900 dark:text-emerald-200">
+            <span className="inline-flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-[#FDD835]" />
+              Me-Kisan OS Official UPI
+            </span>
+            {qrExpiresAt && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200 font-mono text-[10px]">
+                <Clock className="w-3 h-3" />
+                {countdownSec > 0 ? formatCountdown(countdownSec) : "Expired"}
+              </span>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-white p-3 shadow-md border border-slate-100">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={qrDataUrl}
-              alt={`UPI QR for ${orderCode}`}
-              className="w-full h-full object-contain"
+              src={qrImageUrl}
+              alt={`Me-Kisan OS Razorpay UPI QR for ₹${amountDisplay}`}
+              className="w-52 h-52 object-contain rounded-xl"
             />
           </div>
 
-          <div className="space-y-0.5">
-            <p className="text-xs font-mono font-extrabold text-slate-900 dark:text-white">
-              {orderCode.toUpperCase()} • ₹{Number(amountInput).toFixed(2)}
+          <div className="text-center space-y-0.5">
+            <p className="text-lg font-black text-emerald-950 dark:text-white">
+              ₹{amountDisplay.toFixed(2)}
             </p>
-            {matchedOrder?.farmer_name && (
-              <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                {matchedOrder.farmer_name} ({matchedOrder.village || ""})
-              </p>
-            )}
-            <p className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 font-bold">
-              Company Account: {COMPANY_PAYEE_NAME} ({upiId})
+            <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              Scan using PhonePe / Google Pay / Paytm / BHIM
+            </p>
+            <p className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+              Fixed amount locked • Auto-confirms once paid
             </p>
           </div>
 
-          {matchedOrder?.payment_collected ? (
-            <div className="py-2 px-3 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-[#FDD835]" />
-              <span>{t.paymentReceivedBadge}</span>
-            </div>
-          ) : (
+          <div className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3 py-2 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+            <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+            <span>Waiting for real-time Razorpay confirmation...</span>
+          </div>
+
+          <div className="w-full flex gap-2">
             <button
               type="button"
-              disabled={confirming}
-              onClick={handleMarkCollected}
-              className="w-full py-2.5 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
+              disabled={checkingStatus}
+              onClick={() => void checkLiveQrStatus(false)}
+              className="flex-1 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow disabled:opacity-60"
             >
-              {confirming ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+              {checkingStatus ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <CheckCircle2 className="w-4 h-4" />
+                <RefreshCw className="w-3.5 h-3.5" />
               )}
-              <span>{t.markPaymentReceived}</span>
+              <span>Check Payment Status</span>
             </button>
-          )}
+
+            <button
+              type="button"
+              disabled={confirmingCash}
+              onClick={() => void handleMarkCashCollected()}
+              className="px-3 py-2.5 rounded-xl border border-slate-300 dark:border-emerald-800 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1"
+            >
+              {confirmingCash ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Banknote className="w-3.5 h-3.5" />
+              )}
+              <span>Cash</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

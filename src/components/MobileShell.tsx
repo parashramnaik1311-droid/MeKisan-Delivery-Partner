@@ -448,7 +448,7 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
                   KYC Verification Pending ({String(partner.kyc_status || "submitted").toUpperCase()})
                 </p>
                 <p className="text-[10.5px] font-medium text-rose-800/90 dark:text-rose-300 leading-snug">
-                  You cannot go Online until Aadhaar, PAN, Driving License, Vehicle RC & Selfie are VERIFIED by Admin.
+                  You cannot go Online until Aadhaar, PAN, Driving License (DL) & Selfie are VERIFIED by Admin.
                 </p>
               </div>
             </div>

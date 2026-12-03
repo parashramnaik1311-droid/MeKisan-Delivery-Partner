@@ -380,7 +380,7 @@ export async function computeCodWalletState(
     .select("id, order_code, total_amount, payment_collected, payment_method, status, delivery_status")
     .eq("delivery_partner_id", partner.id)
     .eq("delivery_mode", "delivery")
-    .in("payment_method", ["cash", "cod"])
+    .in("payment_method", ["cash", "cod", "COD_CASH"])
     .or("order_code.is.null,order_code.not.like.ENQ-%");
 
   const validCashOrders = (cashOrders ?? []).filter((o) => {

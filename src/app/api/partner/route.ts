@@ -178,12 +178,6 @@ export async function POST(request: Request) {
     typeof body.pan_url === "string" && body.pan_url.trim() ? body.pan_url.trim() : null;
   const dlUrl =
     typeof body.dl_url === "string" && body.dl_url.trim() ? body.dl_url.trim() : null;
-  const rcUrl =
-    typeof body.rc_url === "string" && body.rc_url.trim() ? body.rc_url.trim() : null;
-  const insuranceUrl =
-    typeof body.insurance_url === "string" && body.insurance_url.trim()
-      ? body.insurance_url.trim()
-      : null;
   const deviceFingerprintId =
     String(body.device_fingerprint_id || request.headers.get("x-device-id") || "").trim() || null;
 
@@ -221,11 +215,11 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (!aadhaarFrontUrl || !aadhaarBackUrl || !selfieUrl || !panUrl || !dlUrl || !rcUrl) {
+  if (!aadhaarFrontUrl || !aadhaarBackUrl || !selfieUrl || !panUrl || !dlUrl) {
     return NextResponse.json(
       {
         error:
-          "Mandatory KYC documents (Aadhaar Front & Back, PAN Card, Driving License, Vehicle RC & Live Selfie) are required. Insurance is optional.",
+          "Mandatory KYC documents (Aadhaar Front & Back, PAN Card, Driving License & Live Selfie) are required.",
       },
       { status: 400 }
     );
@@ -263,8 +257,6 @@ export async function POST(request: Request) {
     selfie_url: selfieUrl,
     pan_url: panUrl,
     dl_url: dlUrl,
-    rc_url: rcUrl,
-    insurance_url: insuranceUrl,
     primary_device_id: deviceFingerprintId,
     device_fingerprint_id: deviceFingerprintId,
     last_selfie_verified_at: selfieUrl ? nowIso : null,
@@ -450,7 +442,7 @@ export async function PATCH(request: Request) {
         return NextResponse.json(
           {
             error:
-              "Cannot go Online until KYC (Aadhaar, PAN, Driving License, Vehicle RC & Selfie) is VERIFIED by Admin.",
+              "Cannot go Online until KYC (Aadhaar, PAN, Driving License & Selfie) is VERIFIED by Admin.",
             code: "KYC_NOT_VERIFIED",
           },
           { status: 403 }
@@ -533,18 +525,6 @@ export async function PATCH(request: Request) {
 
   if (typeof body.dl_url === "string" && body.dl_url.trim()) {
     updates.dl_url = body.dl_url.trim();
-    updates.kyc_status = "submitted";
-    updates.verified = false;
-  }
-
-  if (typeof body.rc_url === "string" && body.rc_url.trim()) {
-    updates.rc_url = body.rc_url.trim();
-    updates.kyc_status = "submitted";
-    updates.verified = false;
-  }
-
-  if (typeof body.insurance_url === "string" && body.insurance_url.trim()) {
-    updates.insurance_url = body.insurance_url.trim();
     updates.kyc_status = "submitted";
     updates.verified = false;
   }

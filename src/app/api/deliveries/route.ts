@@ -3,7 +3,6 @@ import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/s
 import { haversineKm, haversineMeters } from "@/lib/geo";
 import { sanitizePartnerForClient } from "@/lib/crypto";
 import { validateRiderOrderAssignment } from "@/lib/antiFraud";
-import { COMPANY_UPI_ID } from "@/lib/company";
 import {
   calculateIncentiveSlabs,
   calculatePartnerPayout,
@@ -40,8 +39,13 @@ interface RawOrderRow {
   partner_lng: number | null;
   payment_collected?: boolean;
   payment_method?: string | null;
+  payment_status?: string | null;
   payment_collected_at?: string | null;
   payment_reference?: string | null;
+  razorpay_qr_id?: string | null;
+  razorpay_qr_image_url?: string | null;
+  razorpay_qr_expires_at?: string | null;
+  razorpay_payment_id?: string | null;
   otp_verified?: boolean;
   otp_verified_at?: string | null;
   offered_partner_id?: string | null;
@@ -258,7 +262,16 @@ async function enrichOrders(
           ? row.total_amount
           : Number(row.total_amount ?? 0),
       otp_verified: Boolean(row.otp_verified) || memOtp,
-      payment_collected: Boolean(row.payment_collected) || memPaid,
+      payment_collected:
+        Boolean(row.payment_collected) ||
+        String(row.payment_status || "").toUpperCase() === "PAID" ||
+        memPaid,
+      payment_status:
+        String(row.payment_status || "").toUpperCase() === "PAID" ||
+        Boolean(row.payment_collected) ||
+        memPaid
+          ? "PAID"
+          : String(row.payment_status || "PENDING"),
       shop,
       distance_km: distanceKm,
       distance_meters: distanceMeters,
@@ -632,7 +645,11 @@ export async function GET(request: Request) {
   // When COD float limit is exceeded, pause new COD assignments (allow prepaid orders only)
   const filteredAvailForCod = codWallet.isLimitExceeded
     ? enrichedAvailableRaw.filter(
-        (o) => Boolean(o.payment_collected) && o.payment_method !== "cash" && o.payment_method !== "cod"
+        (o) =>
+          (Boolean(o.payment_collected) || String(o.payment_status || "").toUpperCase() === "PAID") &&
+          o.payment_method !== "cash" &&
+          o.payment_method !== "cod" &&
+          o.payment_method !== "COD_CASH"
       )
     : enrichedAvailableRaw;
 
@@ -915,13 +932,14 @@ export async function PATCH(request: Request) {
     if (codWalletCheck.isLimitExceeded) {
       const { data: ordPay } = await supabase
         .from("orders")
-        .select("payment_collected, payment_method")
+        .select("payment_collected, payment_method, payment_status")
         .eq("id", orderId)
         .maybeSingle();
       const isCodOrder =
-        !ordPay?.payment_collected ||
+        (!ordPay?.payment_collected && String(ordPay?.payment_status || "").toUpperCase() !== "PAID") ||
         ordPay?.payment_method === "cash" ||
-        ordPay?.payment_method === "cod";
+        ordPay?.payment_method === "cod" ||
+        ordPay?.payment_method === "COD_CASH";
       if (isCodOrder) {
         return jsonNoStore(
           {
@@ -1245,7 +1263,7 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const method = body.paymentMethod === "cash" ? "cash" : "upi_qr";
+    const method = body.paymentMethod === "cash" ? "COD_CASH" : "COD_UPI_QR";
     const ref =
       body.paymentReference?.trim() ||
       `QR-${(expectedCode || orderId.slice(0, 6)).toUpperCase()}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
@@ -1257,12 +1275,19 @@ export async function PATCH(request: Request) {
       orderId,
       {
         payment_collected: true,
+        payment_status: "PAID",
         payment_method: method,
         payment_collected_at: nowIso,
         payment_reference: ref,
         updated_at: nowIso,
       },
-      { updated_at: nowIso }
+      {
+        payment_collected: true,
+        payment_method: method,
+        payment_collected_at: nowIso,
+        payment_reference: ref,
+        updated_at: nowIso,
+      }
     );
 
     if (payErr) return jsonNoStore({ error: payErr.message }, { status: 500 });
@@ -1274,9 +1299,9 @@ export async function PATCH(request: Request) {
       lat: partnerLat,
       lng: partnerLng,
       note:
-        method === "cash"
+        method === "COD_CASH"
           ? `Cash collected on behalf of company (${ref})`
-          : `Paid to Company QR (${COMPANY_UPI_ID}) • ${ref}`,
+          : `Paid to Company Razorpay Account (${ref})`,
     });
 
     const enriched = await enrichOrders(
@@ -1314,7 +1339,9 @@ export async function PATCH(request: Request) {
     }
 
     const paymentAlreadyDone =
-      Boolean(existing.payment_collected) || dispatchMem.paidOrders.has(orderId);
+      Boolean(existing.payment_collected) ||
+      String(existing.payment_status || "").toUpperCase() === "PAID" ||
+      dispatchMem.paidOrders.has(orderId);
     if (!paymentAlreadyDone) {
       return jsonNoStore(
         { error: "Complete QR Payment verification before marking delivered.", code: "PAYMENT_REQUIRED" },

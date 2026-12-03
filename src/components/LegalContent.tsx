@@ -52,7 +52,7 @@ export function LegalContent() {
             {isMr ? (
               <ul className="list-disc pl-4 space-y-2">
                 <li>
-                  MeKisan Delivery Partner म्हणून नोंदणी करण्यासाठी वैध आधार कार्ड, पॅन कार्ड (PAN), ड्रायव्हिंग लायसन्स (DL), वाहन RC आणि लाइव्ह सेल्फी अ‍ॅडमिनकडून VERIFIED होणे आवश्यक आहे (वाहन इन्शुरन्स ऐच्छिक आहे).
+                  MeKisan Delivery Partner म्हणून नोंदणी करण्यासाठी वैध आधार कार्ड, पॅन कार्ड (PAN), ड्रायव्हिंग लायसन्स (DL) आणि लाइव्ह सेल्फी अ‍ॅडमिनकडून VERIFIED होणे आवश्यक आहे.
                 </li>
                 <li>
                   खाते शेअरिंग (Proxy Riding) टाळण्यासाठी प्राथमिक डिव्हाइस लॉक आणि Online होण्यापूर्वी व दर ५ डिलिव्हरीनंतर लाइव्ह सेल्फी तपासणी बंधनकारक आहे.
@@ -67,7 +67,7 @@ export function LegalContent() {
             ) : isHi ? (
               <ul className="list-disc pl-4 space-y-2">
                 <li>
-                  MeKisan Delivery Partner के रूप में पंजीकरण के लिए वैध आधार, PAN, ड्राइविंग लाइसेंस, वाहन RC और सेल्फी एडमिन से VERIFIED होना अनिवार्य है (इंश्योरेंस वैकल्पिक है)।
+                  MeKisan Delivery Partner के रूप में पंजीकरण के लिए वैध आधार, PAN, ड्राइविंग लाइसेंस (DL) और सेल्फी एडमिन से VERIFIED होना अनिवार्य है।
                 </li>
                 <li>
                   खाता शेयरिंग रोकने के लिए प्राइमरी डिवाइस लॉक और Online जाने से पहले व हर 5 डिलीवरी के बाद लाइव सेल्फी जांच अनिवार्य है।
@@ -82,7 +82,7 @@ export function LegalContent() {
             ) : (
               <ul className="list-disc pl-4 space-y-2">
                 <li>
-                  Delivery partners must upload Aadhaar (Front & Back), PAN Card, Driving License, Vehicle RC, and Live Selfie and be VERIFIED by Admin before going Online (Vehicle Insurance is optional).
+                  Delivery partners must upload Aadhaar (Front & Back), PAN Card, Driving License (DL), and Live Selfie and be VERIFIED by Admin before going Online.
                 </li>
                 <li>
                   Sessions are locked to one primary device ID with mandatory live selfie checks before going Online and after every 5 completed deliveries.
