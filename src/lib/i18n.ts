@@ -186,6 +186,21 @@ type Dict = {
   incentivesProgressTitle: string;
   todayBonusEarnedLabel: string;
   nextSlabTargetLabel: string;
+  orderValuePayLabel: string;
+  incentivesAndRateCardRowTitle: string;
+  referAndEarnTitle: string;
+  referAndEarnSubtitle: string;
+  referralCodeLabel: string;
+  copyCodeBtn: string;
+  copiedToast: string;
+  shareReferralBtn: string;
+  helpSupportTitle: string;
+  helpSupportSubtitle: string;
+  contactEmailLabel: string;
+  whatsappSupportBtn: string;
+  faqTitle: string;
+  weeklyCompletedLabel: string;
+  backToProfileBtn: string;
 };
 
 export const TRANSLATIONS: Record<Lang, Dict> = {
@@ -383,6 +398,21 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     incentivesProgressTitle: "आजचे इन्सेंटिव्ह व स्लॅब प्रगती",
     todayBonusEarnedLabel: "आजचा मिळालेला बोनस",
     nextSlabTargetLabel: "पुढील टप्पा",
+    orderValuePayLabel: "ऑर्डर मूल्य बोनस (प्रति ₹५००)",
+    incentivesAndRateCardRowTitle: "दैनिक इन्सेंटिव्ह, ऑर्डर स्लॅब व रेट कार्ड",
+    referAndEarnTitle: "रेफर अँड अर्न (Refer & Earn)",
+    referAndEarnSubtitle: "मित्रांना आमंत्रित करा आणि बोनस कमवा",
+    referralCodeLabel: "तुमचा रेफरल कोड",
+    copyCodeBtn: "कोड कॉपी करा",
+    copiedToast: "रेफरल कोड कॉपी केला!",
+    shareReferralBtn: "WhatsApp वर शेअर करा",
+    helpSupportTitle: "मदत व सपोर्ट (Help & Support)",
+    helpSupportSubtitle: "पेमेंट, COD वॉलेट आणि डिलिव्हरीसाठी तात्काळ मदत",
+    contactEmailLabel: "सपोर्ट ईमेल",
+    whatsappSupportBtn: "सपोर्ट ईमेल / मेसेज पाठवा",
+    faqTitle: "महत्त्वाची माहिती (FAQ)",
+    weeklyCompletedLabel: "या आठवड्यातील पूर्ण ऑर्डर्स",
+    backToProfileBtn: "प्रोफाइलवर परत जा",
   },
   hi: {
     appName: "मीकिसान डिलीवरी",
@@ -578,6 +608,21 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     incentivesProgressTitle: "आज का इंसेंटिव व स्लैब टारगेट",
     todayBonusEarnedLabel: "आज मिला बोनस",
     nextSlabTargetLabel: "अगला लक्ष्य",
+    orderValuePayLabel: "ऑर्डर मूल्य बोनस (प्रति ₹500)",
+    incentivesAndRateCardRowTitle: "दैनिक इंसेंटिव, ऑर्डर स्लैब व रेट कार्ड",
+    referAndEarnTitle: "रेफर एंड अर्न (Refer & Earn)",
+    referAndEarnSubtitle: "साथी पार्टनर जोड़ें और बोनस कमाएं",
+    referralCodeLabel: "आपका रेफरल कोड",
+    copyCodeBtn: "कोड कॉपी करें",
+    copiedToast: "रेफरल कोड कॉपी हो गया!",
+    shareReferralBtn: "WhatsApp पर शेयर करें",
+    helpSupportTitle: "सहायता व सपोर्ट (Help & Support)",
+    helpSupportSubtitle: "पेमेंट, COD वॉलेट और डिलीवरी के लिए तुरंत सहायता",
+    contactEmailLabel: "सपोर्ट ईमेल",
+    whatsappSupportBtn: "सपोर्ट टीम को संपर्क करें",
+    faqTitle: "अक्सर पूछे जाने वाले प्रश्न (FAQ)",
+    weeklyCompletedLabel: "इस सप्ताह पूर्ण ऑर्डर्स",
+    backToProfileBtn: "प्रोफ़ाइल पर वापस जाएं",
   },
   en: {
     appName: "MeKisan Delivery",
@@ -773,5 +818,20 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     incentivesProgressTitle: "Daily Incentives & Slab Progress",
     todayBonusEarnedLabel: "Today's Bonus Earned",
     nextSlabTargetLabel: "Next Target",
+    orderValuePayLabel: "Order Value Bonus (per ₹500)",
+    incentivesAndRateCardRowTitle: "Daily Incentives, Slabs & Rate Card",
+    referAndEarnTitle: "Refer & Earn",
+    referAndEarnSubtitle: "Invite fellow riders & earn referral rewards",
+    referralCodeLabel: "Your Referral Code",
+    copyCodeBtn: "Copy Code",
+    copiedToast: "Referral code copied!",
+    shareReferralBtn: "Share via WhatsApp",
+    helpSupportTitle: "Help & Support",
+    helpSupportSubtitle: "Quick help for COD wallet, payouts & trips",
+    contactEmailLabel: "Support Email",
+    whatsappSupportBtn: "Contact Support Team",
+    faqTitle: "Quick Help & FAQs",
+    weeklyCompletedLabel: "Weekly Completed Orders",
+    backToProfileBtn: "Back to Profile",
   },
 };

@@ -7,11 +7,9 @@ import {
   Award,
   CalendarDays,
   CheckCircle2,
-  Flame,
   IndianRupee,
   Landmark,
   Loader2,
-  Route,
   TrendingUp,
   Wallet,
 } from "lucide-react";
@@ -128,8 +126,6 @@ export default function EarningsPage() {
   const availableBalance = summary?.availableBalance ?? 0;
   const payableCod = summary?.codWallet?.payableToCompany ?? 0;
   const grossAvailable = summary?.grossAvailableBeforeCod ?? availableBalance;
-  const rateCard = summary?.rateCard;
-  const inc = summary?.incentiveProgress;
 
   return (
     <MobileShell>
@@ -344,101 +340,6 @@ export default function EarningsPage() {
             </div>
           </section>
 
-          {/* Daily Incentive Slabs + Zomato/Swiggy Style Rate Card */}
-          <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-200 dark:border-emerald-800 shadow-sm space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-[#FDD835] flex items-center justify-center">
-                  <Flame className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    {t.incentivesProgressTitle}
-                  </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {t.todayBonusEarnedLabel}: ₹{inc?.todayBonusEarned ?? 0}
-                  </p>
-                </div>
-              </div>
-              {inc?.nextDailyTargetOrders && (
-                <span className="px-2.5 py-1 rounded-full bg-[#FDD835] text-emerald-950 text-[11px] font-black shrink-0">
-                  {inc.todayOrders}/{inc.nextDailyTargetOrders} (+₹{inc.nextDailyTargetBonus})
-                </span>
-              )}
-            </div>
-
-            {rateCard && (
-              <>
-                {/* Daily Slab Chips */}
-                <div className="grid grid-cols-4 gap-1.5">
-                  {rateCard.dailySlabs.map((slab) => {
-                    const hit = (inc?.todayOrders ?? 0) >= slab.orders;
-                    return (
-                      <div
-                        key={slab.orders}
-                        className={`rounded-xl p-2 text-center border ${
-                          hit
-                            ? "bg-emerald-600 text-white border-emerald-600"
-                            : "bg-slate-50 dark:bg-[#0a160f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-emerald-900"
-                        }`}
-                      >
-                        <p className="text-[11px] font-bold">{slab.orders} Orders</p>
-                        <p className="text-xs font-black mt-0.5">+₹{slab.bonus}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Transparent 3-Part Rate Card */}
-                <div className="pt-2 border-t border-slate-200/70 dark:border-emerald-900/50 space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <Route className="w-4 h-4 text-emerald-600" />
-                    <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">
-                      {t.rateCardTitle}
-                    </h3>
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {t.rateCardSubtitle}
-                  </p>
-                  <div className="space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
-                      <span className="font-bold text-slate-700 dark:text-slate-200">
-                        1. {t.basePayLabel}
-                      </span>
-                      <span className="font-black text-emerald-700 dark:text-[#FDD835]">
-                        ₹{rateCard.basePay} (0–{rateCard.baseDistanceKm} km)
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
-                      <span className="font-bold text-slate-700 dark:text-slate-200">
-                        2. {t.longDistancePayLabel}
-                      </span>
-                      <span className="font-black text-emerald-700 dark:text-[#FDD835]">
-                        +₹{rateCard.extraPerKm} / km
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
-                      <span className="font-bold text-slate-700 dark:text-slate-200">
-                        3. {t.surgePayLabel}
-                      </span>
-                      <span className="font-black text-emerald-700 dark:text-[#FDD835]">
-                        +₹{rateCard.peakSurgePay} – ₹{rateCard.rainSurgePay}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
-                      <span className="font-bold text-slate-700 dark:text-slate-200">
-                        4. {t.weeklySlabsLabel}
-                      </span>
-                      <span className="font-black text-emerald-700 dark:text-[#FDD835]">
-                        {rateCard.weeklySlabs.map((w) => `${w.orders}→₹${w.bonus}`).join(" • ")}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
-          </section>
-
           {/* Bank Withdrawal History */}
           <section className="space-y-2.5">
             <h2 className="text-sm font-extrabold text-slate-900 dark:text-white px-1">
@@ -524,6 +425,7 @@ export default function EarningsPage() {
                               {pb.total_trip_km} km ({pb.first_mile_km}+{pb.last_mile_km}) • Base ₹
                               {pb.base_pay}
                               {pb.long_distance_pay > 0 ? ` + Dist ₹${pb.long_distance_pay}` : ""}
+                              {pb.order_value_pay > 0 ? ` + Val ₹${pb.order_value_pay}` : ""}
                               {pb.surge_pay > 0 ? ` + Surge ₹${pb.surge_pay}` : ""}
                             </p>
                           )}

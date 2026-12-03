@@ -151,6 +151,7 @@ export interface PartnerPayoutBreakdown {
   extra_km: number;
   base_pay: number;
   long_distance_pay: number;
+  order_value_pay: number;
   surge_pay: number;
   surge_label: string;
   total_payout: number;
@@ -160,6 +161,8 @@ export interface RateCardSummary {
   basePay: number;
   baseDistanceKm: number;
   extraPerKm: number;
+  orderValuePer500: number;
+  orderValueCap: number;
   peakSurgePay: number;
   lateNightSurgePay: number;
   rainSurgePay: number;

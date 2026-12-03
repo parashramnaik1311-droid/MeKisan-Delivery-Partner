@@ -1,31 +1,52 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeft,
   Bell,
   BellOff,
-  BellRing,
   CheckCircle2,
+  ChevronRight,
+  Copy,
   Download,
   FileText,
+  Flame,
+  Gift,
+  HelpCircle,
   Landmark,
   Loader2,
   LogOut,
+  Mail,
+  MessageCircle,
   Moon,
+  Phone,
+  Route,
   Save,
+  Share2,
   ShieldCheck,
   Sun,
+  UserCog,
 } from "lucide-react";
 import { MobileShell } from "@/components/MobileShell";
 import { KycDocUpload } from "@/components/KycDocUpload";
 import { useApp } from "@/components/AppProvider";
+import { COMPANY_SUPPORT_EMAIL, COMPANY_SUPPORT_PHONE } from "@/lib/company";
 import { SERVICE_DISTRICTS } from "@/lib/geo";
-import type { VehicleType } from "@/lib/types";
+import type { EarningsSummary, VehicleType } from "@/lib/types";
+
+type ActiveProfilePanel =
+  | null
+  | "edit"
+  | "incentives"
+  | "notifications"
+  | "refer"
+  | "help";
 
 export default function ProfilePage() {
   const {
     t,
+    lang,
     user,
     partner,
     setPartner,
@@ -43,6 +64,11 @@ export default function ProfilePage() {
     toggleNotificationsEnabled,
   } = useApp();
 
+  const [activePanel, setActivePanel] = useState<ActiveProfilePanel>(null);
+  const [earningsData, setEarningsData] = useState<EarningsSummary | null>(null);
+  const [earningsLoading, setEarningsLoading] = useState(false);
+
+  // Form states for Edit Partner & Vehicle Info
   const [fullName, setFullName] = useState(partner?.full_name || "");
   const [phone, setPhone] = useState(partner?.phone || "");
   const [vehicleType, setVehicleType] = useState<VehicleType>(
@@ -63,15 +89,33 @@ export default function ProfilePage() {
     partner?.selfie_url ?? null
   );
 
-  // Encrypted Bank Details (No UPI ID — Company handles payouts & settlement)
+  // Encrypted Bank Details
   const [bankAccountHolder, setBankAccountHolder] = useState(
     partner?.bank_account_holder || partner?.full_name || ""
   );
   const [bankAccountNumber, setBankAccountNumber] = useState("");
   const [bankIfsc, setBankIfsc] = useState(partner?.bank_ifsc || "");
   const [bankName, setBankName] = useState(partner?.bank_name || "");
-
   const [saving, setSaving] = useState(false);
+
+  const loadEarningsStats = useCallback(async () => {
+    if (!partner) return;
+    setEarningsLoading(true);
+    try {
+      const res = await authFetch("/api/earnings", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as EarningsSummary;
+        setEarningsData(data);
+      }
+    } finally {
+      setEarningsLoading(false);
+    }
+  }, [authFetch, partner]);
+
+  useEffect(() => {
+    if (!partner) return;
+    void loadEarningsStats();
+  }, [partner, loadEarningsStats]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,6 +153,7 @@ export default function ProfilePage() {
         return;
       }
       setPartner(data.partner);
+      setActivePanel(null);
       showToast({
         title: t.appName,
         body: t.profileUpdated,
@@ -118,6 +163,34 @@ export default function ProfilePage() {
       setSaving(false);
     }
   };
+
+  const referralCode = partner?.id
+    ? `MK-${partner.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase()}`
+    : "MK-PARTNER";
+
+  const copyReferralCode = async () => {
+    try {
+      await navigator.clipboard.writeText(referralCode);
+      showToast({ title: t.appName, body: t.copiedToast, type: "info" });
+    } catch {}
+  };
+
+  const shareReferralOnWhatsApp = () => {
+    const text =
+      lang === "mr"
+        ? `MeKisan Delivery Partner अ‍ॅप जॉईन करा आणि दररोज कमाई करा! माझा रेफरल कोड: ${referralCode}`
+        : lang === "hi"
+        ? `MeKisan Delivery Partner ऐप जॉइन करें और रोज़ कमाएं! मेरा रेफरल कोड: ${referralCode}`
+        : `Join MeKisan Delivery Partner & earn daily with Base + Distance + Order Value payouts! Use my referral code: ${referralCode}`;
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(text)}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+  };
+
+  const inc = earningsData?.incentiveProgress;
+  const rateCard = earningsData?.rateCard;
 
   return (
     <MobileShell>
@@ -156,363 +229,762 @@ export default function ProfilePage() {
         </div>
       </section>
 
-      {/* Edit Details + KYC + Bank Form */}
-      <form
-        onSubmit={handleSaveProfile}
-        className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-4"
-      >
-        <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-          {t.editDetails}
-        </h2>
+      {/* Sub-view Header Bar when any menu item is opened */}
+      {activePanel !== null && (
+        <button
+          type="button"
+          onClick={() => setActivePanel(null)}
+          className="inline-flex items-center gap-2 rounded-full bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 text-xs font-extrabold text-emerald-800 dark:text-[#FDD835] shadow-sm"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{t.backToProfileBtn}</span>
+        </button>
+      )}
 
-        <div className="space-y-2.5">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-              {t.fullName}
-            </label>
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-            />
-          </div>
+      {/* MAIN PROFILE MENU LIST (Clean Text + Arrow Rows) */}
+      {activePanel === null && (
+        <>
+          <section className="rounded-[24px] bg-white dark:bg-[#102016] border border-emerald-100 dark:border-emerald-900/60 shadow-sm overflow-hidden divide-y divide-slate-100 dark:divide-emerald-900/50">
+            {/* 1. Edit Partner & Vehicle Info */}
+            <button
+              type="button"
+              onClick={() => setActivePanel("edit")}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-[#FDD835] flex items-center justify-center shrink-0">
+                  <UserCog className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                  {t.editDetails}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
 
-          <div className="grid grid-cols-2 gap-2.5">
+            {/* 2. Daily Incentives, Order Slabs & Rate Card (Moved from Earnings) */}
+            <button
+              type="button"
+              onClick={() => setActivePanel("incentives")}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-[#FDD835] flex items-center justify-center shrink-0">
+                  <Flame className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                  {t.incentivesAndRateCardRowTitle}
+                </span>
+              </span>
+              <span className="flex items-center gap-2 shrink-0">
+                {inc && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[11px] font-extrabold">
+                    {inc.weeklyOrders}/wk
+                  </span>
+                )}
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </span>
+            </button>
+
+            {/* 3. Live Order Notifications (Clean Row + Arrow -> ON/OFF) */}
+            <button
+              type="button"
+              onClick={() => setActivePanel("notifications")}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  {notificationsEnabled ? (
+                    <Bell className="w-4 h-4" />
+                  ) : (
+                    <BellOff className="w-4 h-4" />
+                  )}
+                </span>
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                  {t.notificationsTitle}
+                </span>
+              </span>
+              <span className="flex items-center gap-2 shrink-0">
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                    notificationsEnabled
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  {notificationsEnabled ? "ON" : "OFF"}
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </span>
+            </button>
+
+            {/* 4. Refer & Earn */}
+            <button
+              type="button"
+              onClick={() => setActivePanel("refer")}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-[#FDD835] flex items-center justify-center shrink-0">
+                  <Gift className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                  {t.referAndEarnTitle}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+
+            {/* 5. Help & Support */}
+            <button
+              type="button"
+              onClick={() => setActivePanel("help")}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <HelpCircle className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                  {t.helpSupportTitle}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+
+            {/* 6. Terms & Conditions, Privacy Policy & Partner Rules */}
+            <Link
+              href="/legal"
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-[#FDD835] flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                  {t.termsTitle}, {t.privacyTitle} & {t.rulesTitle}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </Link>
+          </section>
+
+          {/* PWA + Theme + Sign Out */}
+          <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-3">
+            {(canInstallPwa || isStandalone) && (
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-emerald-900/50">
+                <div>
+                  <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                    {t.installApp}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {isStandalone ? t.installedBadge : t.installDesc}
+                  </p>
+                </div>
+                {canInstallPwa && !isStandalone && (
+                  <button
+                    type="button"
+                    onClick={installPwa}
+                    className="px-3.5 py-2 rounded-xl mk-gradient text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#FDD835]" />
+                    <span>Install</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                {t.appearance}
+              </span>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#0a160f] border border-slate-200 dark:border-emerald-800 text-xs font-bold flex items-center gap-1.5"
+              >
+                {theme === "dark" ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-[#FDD835]" />
+                    <span>{t.lightMode}</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>{t.darkMode}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={signOut}
+              className="w-full min-h-[48px] py-3 rounded-[12px] bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900 text-sm font-extrabold flex items-center justify-center gap-2"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>{t.signOut}</span>
+            </button>
+          </section>
+        </>
+      )}
+
+      {/* SUB-VIEW 1: EDIT PARTNER, VEHICLE, KYC & BANK FORM */}
+      {activePanel === "edit" && (
+        <form
+          onSubmit={handleSaveProfile}
+          className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-4"
+        >
+          <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+            {t.editDetails}
+          </h2>
+
+          <div className="space-y-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {t.phone}
+                {t.fullName}
               </label>
               <input
-                type="tel"
-                maxLength={10}
+                type="text"
                 required
-                value={phone}
-                onChange={(e) =>
-                  setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
-                }
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {t.vehicleType}
-              </label>
-              <select
-                value={vehicleType}
-                onChange={(e) => setVehicleType(e.target.value as VehicleType)}
-                className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-              >
-                {(["bike", "scooter", "pickup", "tempo"] as VehicleType[]).map(
-                  (vt) => (
-                    <option key={vt} value={vt}>
-                      {t.vehicleOptions[vt]}
-                    </option>
-                  )
-                )}
-              </select>
-            </div>
-          </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.phone}
+                </label>
+                <input
+                  type="tel"
+                  maxLength={10}
+                  required
+                  value={phone}
+                  onChange={(e) =>
+                    setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                />
+              </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.vehicleType}
+                </label>
+                <select
+                  value={vehicleType}
+                  onChange={(e) => setVehicleType(e.target.value as VehicleType)}
+                  className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                >
+                  {(["bike", "scooter", "pickup", "tempo"] as VehicleType[]).map(
+                    (vt) => (
+                      <option key={vt} value={vt}>
+                        {t.vehicleOptions[vt]}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.vehicleNumber}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={vehicleNumber}
+                  onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono uppercase font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.districtLabel}
+                </label>
+                <select
+                  value={district}
+                  onChange={(e) => setDistrict(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                >
+                  {SERVICE_DISTRICTS.map((d) => (
+                    <option key={d.district} value={d.district}>
+                      {d.district} ({d.state})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {t.vehicleNumber}
+                {t.villageLabel}
               </label>
               <input
                 type="text"
                 required
-                value={vehicleNumber}
-                onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono uppercase font-semibold"
+                value={village}
+                onChange={(e) => setVillage(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
               />
             </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {t.districtLabel}
-              </label>
-              <select
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-              >
-                {SERVICE_DISTRICTS.map((d) => (
-                  <option key={d.district} value={d.district}>
-                    {d.district} ({d.state})
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
 
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-              {t.villageLabel}
-            </label>
-            <input
-              type="text"
-              required
-              value={village}
-              onChange={(e) => setVillage(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-            />
-          </div>
-        </div>
-
-        {/* KYC Section */}
-        <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4" />
-              <span>{t.kycSectionTitle}</span>
-            </h3>
-            {partner?.kyc_status && (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[10px] font-extrabold uppercase">
-                {partner.kyc_status}
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <KycDocUpload
-              kind="aadhaar_front"
-              label={t.aadhaarFront}
-              value={aadhaarFrontUrl}
-              onChange={setAadhaarFrontUrl}
-            />
-            <KycDocUpload
-              kind="aadhaar_back"
-              label={t.aadhaarBack}
-              value={aadhaarBackUrl}
-              onChange={setAadhaarBackUrl}
-            />
-          </div>
-
-          <KycDocUpload
-            kind="selfie"
-            label={t.selfiePhoto}
-            value={selfieUrl}
-            onChange={setSelfieUrl}
-            preferSelfieCamera
-          />
-        </div>
-
-        {/* Encrypted Bank Account Details (No UPI ID) */}
-        <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-              <Landmark className="w-4 h-4" />
-              <span>{t.bankSectionTitle}</span>
-            </h3>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[9.5px] font-extrabold">
-              AES-256 Encrypted 🔒
-            </span>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-              {t.accountHolder}
-            </label>
-            <input
-              type="text"
-              value={bankAccountHolder}
-              onChange={(e) => setBankAccountHolder(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {t.accountNumber}
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder={partner?.bank_account_number || "Enter Account No."}
-                value={bankAccountNumber}
-                onChange={(e) =>
-                  setBankAccountNumber(e.target.value.replace(/\D/g, ""))
-                }
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
-              />
-              {partner?.bank_account_number && !bankAccountNumber && (
-                <p className="mt-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                  Saved: {partner.bank_account_number}
-                </p>
+          {/* KYC Section */}
+          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4" />
+                <span>{t.kycSectionTitle}</span>
+              </h3>
+              {partner?.kyc_status && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[10px] font-extrabold uppercase">
+                  {partner.kyc_status}
+                </span>
               )}
             </div>
 
+            <div className="grid grid-cols-2 gap-2.5">
+              <KycDocUpload
+                kind="aadhaar_front"
+                label={t.aadhaarFront}
+                value={aadhaarFrontUrl}
+                onChange={setAadhaarFrontUrl}
+              />
+              <KycDocUpload
+                kind="aadhaar_back"
+                label={t.aadhaarBack}
+                value={aadhaarBackUrl}
+                onChange={setAadhaarBackUrl}
+              />
+            </div>
+
+            <KycDocUpload
+              kind="selfie"
+              label={t.selfiePhoto}
+              value={selfieUrl}
+              onChange={setSelfieUrl}
+              preferSelfieCamera
+            />
+          </div>
+
+          {/* Encrypted Bank Account Details */}
+          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                <Landmark className="w-4 h-4" />
+                <span>{t.bankSectionTitle}</span>
+              </h3>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[10px] font-extrabold">
+                AES-256 🔒
+              </span>
+            </div>
+
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                {t.ifscCode}
+                {t.accountHolder}
               </label>
               <input
                 type="text"
-                maxLength={11}
-                value={bankIfsc}
-                onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
-                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono uppercase"
+                value={bankAccountHolder}
+                onChange={(e) => setBankAccountHolder(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.accountNumber}
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder={partner?.bank_account_number || "Enter Account No."}
+                  value={bankAccountNumber}
+                  onChange={(e) =>
+                    setBankAccountNumber(e.target.value.replace(/\D/g, ""))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono"
+                />
+                {partner?.bank_account_number && !bankAccountNumber && (
+                  <p className="mt-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                    Saved: {partner.bank_account_number}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  {t.ifscCode}
+                </label>
+                <input
+                  type="text"
+                  maxLength={11}
+                  value={bankIfsc}
+                  onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono uppercase"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                {t.bankName}
+              </label>
+              <input
+                type="text"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-              {t.bankName}
-            </label>
-            <input
-              type="text"
-              value={bankName}
-              onChange={(e) => setBankName(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
-            />
-          </div>
-        </div>
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full min-h-[48px] py-3 rounded-[12px] mk-gradient text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
+          >
+            {saving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4 text-[#FDD835]" />
+            )}
+            <span>{saving ? t.saving : t.updateProfile}</span>
+          </button>
+        </form>
+      )}
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="w-full py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
-        >
-          {saving ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
+      {/* SUB-VIEW 2: DAILY INCENTIVES, WEEKLY COMPLETED ORDERS & RATE CARD */}
+      {activePanel === "incentives" && (
+        <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-200 dark:border-emerald-800 shadow-sm space-y-4">
+          {earningsLoading && !earningsData ? (
+            <div className="py-8 flex items-center justify-center">
+              <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+            </div>
           ) : (
-            <Save className="w-4 h-4 text-[#FDD835]" />
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-[#FDD835] flex items-center justify-center">
+                    <Flame className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      {t.incentivesProgressTitle}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {t.todayBonusEarnedLabel}: ₹{inc?.todayBonusEarned ?? 0}
+                    </p>
+                  </div>
+                </div>
+                {inc?.nextDailyTargetOrders && (
+                  <span className="px-2.5 py-1 rounded-full bg-[#FDD835] text-emerald-950 text-xs font-black shrink-0">
+                    {inc.todayOrders}/{inc.nextDailyTargetOrders} (+₹{inc.nextDailyTargetBonus})
+                  </span>
+                )}
+              </div>
+
+              {/* Weekly Completed Orders & Payout Summary */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-2xl bg-emerald-50 dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 p-3">
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                    {t.weeklyCompletedLabel}
+                  </p>
+                  <p className="text-xl font-black text-emerald-800 dark:text-[#FDD835] mt-1">
+                    {inc?.weeklyOrders ?? earningsData?.weeklyDeliveries ?? 0} Orders
+                  </p>
+                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                    Weekly Bonus: +₹{inc?.weeklyBonusEarned ?? 0}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-emerald-50 dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 p-3">
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                    {t.weeklyEarnings}
+                  </p>
+                  <p className="text-xl font-black text-emerald-800 dark:text-white mt-1">
+                    ₹{earningsData?.weeklyEarnings ?? 0}
+                  </p>
+                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                    Total Bonus: ₹{inc?.totalIncentiveBonuses ?? 0}
+                  </p>
+                </div>
+              </div>
+
+              {rateCard && (
+                <>
+                  {/* Daily Slabs */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                      {t.dailySlabsLabel}
+                    </p>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {rateCard.dailySlabs.map((slab) => {
+                        const hit = (inc?.todayOrders ?? 0) >= slab.orders;
+                        return (
+                          <div
+                            key={slab.orders}
+                            className={`rounded-xl p-2 text-center border ${
+                              hit
+                                ? "bg-emerald-600 text-white border-emerald-600"
+                                : "bg-slate-50 dark:bg-[#0a160f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-emerald-900"
+                            }`}
+                          >
+                            <p className="text-[11px] font-bold">{slab.orders} Orders</p>
+                            <p className="text-xs font-black mt-0.5">+₹{slab.bonus}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Weekly Slabs */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                      {t.weeklySlabsLabel}
+                    </p>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {rateCard.weeklySlabs.map((slab) => {
+                        const hit = (inc?.weeklyOrders ?? 0) >= slab.orders;
+                        return (
+                          <div
+                            key={slab.orders}
+                            className={`rounded-xl p-2 text-center border ${
+                              hit
+                                ? "bg-emerald-700 text-white border-emerald-700"
+                                : "bg-slate-50 dark:bg-[#0a160f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-emerald-900"
+                            }`}
+                          >
+                            <p className="text-[11px] font-bold">{slab.orders}/wk</p>
+                            <p className="text-xs font-black mt-0.5">+₹{slab.bonus}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Payout Rate Card Formula */}
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-emerald-900/50 space-y-2">
+                    <div className="flex items-center gap-1.5">
+                      <Route className="w-4 h-4 text-emerald-600" />
+                      <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">
+                        {t.rateCardTitle}
+                      </h3>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {t.rateCardSubtitle}
+                    </p>
+                    <div className="space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
+                          1. {t.basePayLabel}
+                        </span>
+                        <span className="font-black text-emerald-700 dark:text-[#FDD835]">
+                          ₹{rateCard.basePay} (0–{rateCard.baseDistanceKm} km)
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
+                          2. {t.longDistancePayLabel}
+                        </span>
+                        <span className="font-black text-emerald-700 dark:text-[#FDD835]">
+                          +₹{rateCard.extraPerKm} / km
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
+                          3. {t.orderValuePayLabel}
+                        </span>
+                        <span className="font-black text-emerald-700 dark:text-[#FDD835]">
+                          +₹{rateCard.orderValuePer500}/₹500 (max ₹{rateCard.orderValueCap})
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
+                          4. {t.surgePayLabel}
+                        </span>
+                        <span className="font-black text-emerald-700 dark:text-[#FDD835]">
+                          +₹{rateCard.peakSurgePay} – ₹{rateCard.rainSurgePay}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+            </>
           )}
-          <span>{saving ? t.saving : t.updateProfile}</span>
-        </button>
-      </form>
+        </section>
+      )}
 
-      {/* Live Notifications Card */}
-      <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-3">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-            <Bell className="w-5 h-5" />
+      {/* SUB-VIEW 3: NOTIFICATION ON / OFF CONTROL */}
+      {activePanel === "notifications" && (
+        <section className="rounded-[24px] bg-white dark:bg-[#102016] p-5 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-[#FDD835] flex items-center justify-center shrink-0">
+              <Bell className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {t.notificationsTitle}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {t.notificationsDesc}
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-              {t.notificationsTitle}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {t.notificationsDesc}
-            </p>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={toggleNotificationsEnabled}
-            className={`py-2.5 px-3.5 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+            onClick={async () => {
+              if (!notificationsEnabled && notifPermission === "default") {
+                await enableNotifications();
+              }
+              await toggleNotificationsEnabled();
+            }}
+            className={`w-full min-h-[48px] py-3 px-4 rounded-[12px] text-sm font-extrabold flex items-center justify-between transition ${
               notificationsEnabled
-                ? "mk-gradient text-white shadow-sm"
-                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                ? "mk-gradient text-white shadow-md"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
             }`}
           >
-            {notificationsEnabled ? (
-              <Bell className="w-4 h-4 text-[#FDD835]" />
-            ) : (
-              <BellOff className="w-4 h-4" />
-            )}
-            <span>{notificationsEnabled ? t.notificationsOn : t.notificationsOff}</span>
+            <span className="flex items-center gap-2">
+              {notificationsEnabled ? (
+                <Bell className="w-4 h-4 text-[#FDD835]" />
+              ) : (
+                <BellOff className="w-4 h-4" />
+              )}
+              <span>
+                {notificationsEnabled ? t.notificationsOn : t.notificationsOff}
+              </span>
+            </span>
+            <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-xs font-black">
+              {notificationsEnabled ? "ON" : "OFF"}
+            </span>
           </button>
+        </section>
+      )}
 
-          {notifPermission !== "granted" ? (
+      {/* SUB-VIEW 4: REFER & EARN */}
+      {activePanel === "refer" && (
+        <section className="rounded-[24px] bg-white dark:bg-[#102016] p-5 border border-emerald-200 dark:border-emerald-800 shadow-sm space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#FDD835] text-emerald-950 flex items-center justify-center shrink-0">
+              <Gift className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {t.referAndEarnTitle}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t.referAndEarnSubtitle}
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-emerald-50 dark:bg-[#0a160f] border-2 border-dashed border-emerald-300 dark:border-emerald-700 p-4 text-center space-y-2">
+            <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              {t.referralCodeLabel}
+            </p>
+            <p className="text-2xl font-mono font-black tracking-widest text-emerald-800 dark:text-[#FDD835]">
+              {referralCode}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={enableNotifications}
-              className="flex-1 py-2.5 px-3 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold flex items-center justify-center gap-1.5 border border-emerald-200 dark:border-emerald-800"
+              onClick={copyReferralCode}
+              className="min-h-[48px] py-3 px-3 rounded-[12px] border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-[#0a160f] text-emerald-800 dark:text-emerald-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
             >
-              <BellRing className="w-4 h-4" />
-              <span>
-                {notifPermission === "denied"
-                  ? t.notificationsBlocked
-                  : t.allowNotifications}
-              </span>
+              <Copy className="w-4 h-4" />
+              <span>{t.copyCodeBtn}</span>
             </button>
-          ) : (
-            <div className="flex-1 py-2.5 px-3 rounded-2xl bg-emerald-50 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 border border-emerald-200 dark:border-emerald-800">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{t.notificationsAllowed}</span>
+            <button
+              type="button"
+              onClick={shareReferralOnWhatsApp}
+              className="min-h-[48px] py-3 px-3 rounded-[12px] bg-[#25D366] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>{t.shareReferralBtn}</span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* SUB-VIEW 5: HELP & SUPPORT */}
+      {activePanel === "help" && (
+        <section className="rounded-[24px] bg-white dark:bg-[#102016] p-5 border border-emerald-200 dark:border-emerald-800 shadow-sm space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-[#FDD835] flex items-center justify-center shrink-0">
+              <HelpCircle className="w-5 h-5" />
             </div>
-          )}
-        </div>
-      </section>
-
-      {/* Legal + PWA + Theme + Sign Out */}
-      <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-3">
-        <Link
-          href="/legal"
-          className="flex items-center justify-between py-2 px-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 text-xs font-extrabold text-emerald-900 dark:text-emerald-100"
-        >
-          <span className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-emerald-700 dark:text-[#FDD835]" />
-            <span>
-              {t.termsTitle}, {t.privacyTitle} & {t.rulesTitle}
-            </span>
-          </span>
-          <span>→</span>
-        </Link>
-
-        {(canInstallPwa || isStandalone) && (
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-emerald-900/50">
             <div>
-              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
-                {t.installApp}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {isStandalone ? t.installedBadge : t.installDesc}
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {t.helpSupportTitle}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t.helpSupportSubtitle}
               </p>
             </div>
-            {canInstallPwa && !isStandalone && (
-              <button
-                type="button"
-                onClick={installPwa}
-                className="px-3.5 py-2 rounded-xl mk-gradient text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0"
+          </div>
+
+          <div className="space-y-2.5">
+            {COMPANY_SUPPORT_PHONE && (
+              <a
+                href={`tel:${COMPANY_SUPPORT_PHONE}`}
+                className="w-full min-h-[48px] py-3 px-4 rounded-[12px] mk-gradient text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm"
               >
-                <Download className="w-3.5 h-3.5 text-[#FDD835]" />
-                <span>Install</span>
-              </button>
+                <Phone className="w-4 h-4 text-[#FDD835]" />
+                <span>Call Helpline ({COMPANY_SUPPORT_PHONE})</span>
+              </a>
+            )}
+
+            <a
+              href={`mailto:${COMPANY_SUPPORT_EMAIL}?subject=${encodeURIComponent(
+                `MeKisan Partner Support - ${partner?.full_name || ""} (${partner?.id?.slice(0, 8) || ""})`
+              )}`}
+              className="w-full min-h-[48px] py-3 px-4 rounded-[12px] border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-[#0a160f] text-emerald-900 dark:text-emerald-200 text-xs font-extrabold flex items-center justify-center gap-2"
+            >
+              <Mail className="w-4 h-4" />
+              <span>
+                {t.contactEmailLabel}: {COMPANY_SUPPORT_EMAIL}
+              </span>
+            </a>
+
+            {COMPANY_SUPPORT_PHONE && (
+              <a
+                href={`https://wa.me/91${COMPANY_SUPPORT_PHONE.replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(
+                  `Namaste MeKisan Support, Partner: ${partner?.full_name || ""} (${partner?.vehicle_number || ""}) needs help.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-h-[48px] py-3 px-4 rounded-[12px] bg-[#25D366] text-white text-xs font-extrabold flex items-center justify-center gap-2"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>{t.whatsappSupportBtn}</span>
+              </a>
             )}
           </div>
-        )}
 
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-            {t.appearance}
-          </span>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#0a160f] border border-slate-200 dark:border-emerald-800 text-xs font-bold flex items-center gap-1.5"
-          >
-            {theme === "dark" ? (
-              <>
-                <Sun className="w-3.5 h-3.5 text-[#FDD835]" />
-                <span>{t.lightMode}</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-3.5 h-3.5 text-emerald-700" />
-                <span>{t.darkMode}</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={signOut}
-          className="w-full py-3 rounded-2xl bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900 text-xs font-extrabold flex items-center justify-center gap-2"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>{t.signOut}</span>
-        </button>
-      </section>
+          <div className="rounded-2xl bg-slate-50 dark:bg-[#0a160f] border border-slate-200/70 dark:border-emerald-900/50 p-3.5 space-y-2 text-xs">
+            <p className="font-extrabold text-slate-900 dark:text-white">{t.faqTitle}</p>
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              • <strong>COD Cash Limit:</strong> UPI, Net Banking किंवा BillDesk द्वारे रोख रक्कम सेटल केल्यास ऑर्डर्स त्वरित सुरू होतात.
+            </p>
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              • <strong>Weekly Payout:</strong> दर आठवड्याच्या पूर्ण ऑर्डर्स, अंतर, ऑर्डर मूल्य व स्लॅब बोनस मधून शिल्लक COD कॅश वजा होऊन निव्वळ रक्कम बँक खात्यात येते.
+            </p>
+          </div>
+        </section>
+      )}
     </MobileShell>
   );
 }

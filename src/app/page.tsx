@@ -625,6 +625,9 @@ export default function RadarHomePage() {
                     {order.payout_breakdown.long_distance_pay > 0
                       ? ` + Dist ₹${order.payout_breakdown.long_distance_pay}`
                       : ""}
+                    {order.payout_breakdown.order_value_pay > 0
+                      ? ` + Order Val ₹${order.payout_breakdown.order_value_pay}`
+                      : ""}
                     {order.payout_breakdown.surge_pay > 0
                       ? ` + ${order.payout_breakdown.surge_label || "Surge"} ₹${order.payout_breakdown.surge_pay}`
                       : ""}

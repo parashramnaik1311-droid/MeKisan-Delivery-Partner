@@ -13,6 +13,8 @@ export const RATE_CARD: RateCardSummary = {
   basePay: 25, // ₹25 guaranteed base pay
   baseDistanceKm: 5, // Covers first 5 km (First Mile + Last Mile)
   extraPerKm: 8, // ₹8/km beyond 5 km
+  orderValuePer500: 5, // +₹5 per ₹500 order value (bulk agri handling pay)
+  orderValueCap: 40, // Max ₹40 order-value bonus per trip
   peakSurgePay: 15, // Peak morning/evening dispatch hours
   lateNightSurgePay: 25, // Late night 9 PM – 6 AM IST
   rainSurgePay: 30, // Rain / weather surge
@@ -23,8 +25,10 @@ export const RATE_CARD: RateCardSummary = {
     { orders: 20, bonus: 300 },
   ],
   weeklySlabs: [
-    { orders: 35, bonus: 250 },
-    { orders: 60, bonus: 500 },
+    { orders: 10, bonus: 100 },
+    { orders: 20, bonus: 220 },
+    { orders: 35, bonus: 350 },
+    { orders: 60, bonus: 600 },
   ],
 };
 
@@ -70,10 +74,11 @@ export function getIstWeekBoundaries() {
 }
 
 /**
- * Computes Zomato/Swiggy-style 3-part Partner Payout:
+ * Computes Zomato/Swiggy-style Partner Payout:
  * 1. Base Pay (₹25 for first 5 km, even for 1–2 km orders)
  * 2. Long Distance Pay (₹8/km after 5 km counting First Mile + Last Mile)
- * 3. Surge Pay (Peak / Late Night ₹15–₹25+)
+ * 3. Order Value Bonus (+₹5 per ₹500 order total, capped at ₹40)
+ * 4. Surge Pay (Peak / Late Night ₹15–₹25+)
  */
 export function calculatePartnerPayout(params: {
   partnerLat?: number | null;
@@ -83,6 +88,7 @@ export function calculatePartnerPayout(params: {
   buyerLat?: number | null;
   buyerLng?: number | null;
   orderDistanceKm?: number | null;
+  orderTotalAmount?: number | null;
   legacyDeliveryFee?: number | null;
   createdAt?: string | null;
   storedBreakdown?: {
@@ -94,6 +100,12 @@ export function calculatePartnerPayout(params: {
     partner_total_payout?: number | null;
   } | null;
 }): PartnerPayoutBreakdown {
+  const orderAmt = Math.max(0, Number(params.orderTotalAmount ?? 0));
+  const orderValuePay = Math.min(
+    RATE_CARD.orderValueCap,
+    Math.floor(orderAmt / 500) * RATE_CARD.orderValuePer500
+  );
+
   const sb = params.storedBreakdown;
   if (sb && typeof sb.partner_total_payout === "number" && sb.partner_total_payout > 0) {
     const fm = Number(sb.partner_first_mile_km ?? 0.8);
@@ -110,6 +122,7 @@ export function calculatePartnerPayout(params: {
       extra_km: Math.max(0, Math.round((totalTripKm - RATE_CARD.baseDistanceKm) * 10) / 10),
       base_pay: basePay,
       long_distance_pay: longDist,
+      order_value_pay: orderValuePay,
       surge_pay: surgePay,
       surge_label: surgePay >= 25 ? "Late Night Surge" : surgePay > 0 ? "Peak Surge" : "",
       total_payout: Math.round(sb.partner_total_payout),
@@ -164,7 +177,7 @@ export function calculatePartnerPayout(params: {
     surgeLabel = "Peak Hour Bonus";
   }
 
-  const rateCardTotal = basePay + longDistancePay + surgePay;
+  const rateCardTotal = basePay + longDistancePay + orderValuePay + surgePay;
 
   return {
     first_mile_km: firstMileKm,
@@ -174,6 +187,7 @@ export function calculatePartnerPayout(params: {
     extra_km: extraKm,
     base_pay: basePay,
     long_distance_pay: longDistancePay,
+    order_value_pay: orderValuePay,
     surge_pay: surgePay,
     surge_label: surgeLabel,
     total_payout: Math.round(rateCardTotal),

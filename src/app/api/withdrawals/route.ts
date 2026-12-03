@@ -53,6 +53,7 @@ async function computeWalletMetrics(
       buyerLat: row.buyer_lat,
       buyerLng: row.buyer_lng,
       orderDistanceKm: row.distance_km,
+      orderTotalAmount: row.total_amount,
       legacyDeliveryFee: row.delivery_fee,
       createdAt: row.created_at,
       storedBreakdown: {
