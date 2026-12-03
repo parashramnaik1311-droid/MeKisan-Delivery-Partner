@@ -121,6 +121,13 @@ type Dict = {
   withdrawalHistory: string;
   noWithdrawalsYet: string;
   addBankFirst: string;
+  addPersonalAndBankBtn: string;
+  addPersonalDetailsBtn: string;
+  addBankDetailsBtn: string;
+  addVehicleDetailsBtn: string;
+  addMissingDetailsPrompt: string;
+  withdrawYourEarningsTitle: string;
+  withdrawYourEarningsBtn: string;
   insufficientBalance: string;
   fullBalance: string;
   liveTrackingOn: string;
@@ -321,6 +328,13 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     withdrawalHistory: "बँक ट्रान्सफर इतिहास",
     noWithdrawalsYet: "अद्याप कोणतेही पैसे काढलेले नाहीत.",
     addBankFirst: "पैसे काढण्यासाठी आधी प्रोफाइलमध्ये बँक तपशील जोडा.",
+    addPersonalAndBankBtn: "तुमची वैयक्तिक आणि बँक माहिती जोडा",
+    addPersonalDetailsBtn: "तुमची वैयक्तिक माहिती जोडा",
+    addBankDetailsBtn: "तुमची बँक माहिती जोडा",
+    addVehicleDetailsBtn: "तुमची वाहन माहिती जोडा",
+    addMissingDetailsPrompt: "कमाई काढण्यासाठी खालील अपूर्ण माहिती भरा:",
+    withdrawYourEarningsTitle: "तुमची कमाई काढा",
+    withdrawYourEarningsBtn: "तुमची कमाई काढा",
     insufficientBalance: "वॉलेटमध्ये पुरेशी शिल्लक नाही.",
     fullBalance: "पूर्ण शिल्लक",
     liveTrackingOn: "लाइव्ह GPS ट्रॅकिंग सुरू",
@@ -531,6 +545,13 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     withdrawalHistory: "बैंक ट्रांसफर इतिहास",
     noWithdrawalsYet: "अभी तक कोई निकासी नहीं हुई है।",
     addBankFirst: "पैसे निकालने के लिए पहले प्रोफ़ाइल में बैंक विवरण जोड़ें।",
+    addPersonalAndBankBtn: "अपना व्यक्तिगत और बैंक विवरण जोड़ें",
+    addPersonalDetailsBtn: "अपना व्यक्तिगत विवरण जोड़ें",
+    addBankDetailsBtn: "अपना बैंक विवरण जोड़ें",
+    addVehicleDetailsBtn: "अपना वाहन विवरण जोड़ें",
+    addMissingDetailsPrompt: "अपनी कमाई निकालने के लिए नीचे दी गई अधूरी जानकारी भरें:",
+    withdrawYourEarningsTitle: "अपनी कमाई निकालें",
+    withdrawYourEarningsBtn: "अपनी कमाई निकालें",
     insufficientBalance: "वॉलेट में पर्याप्त बैलेंस नहीं है।",
     fullBalance: "पूरा बैलेंस",
     liveTrackingOn: "लाइव GPS ट्रैकिंग चालू",
@@ -741,6 +762,13 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     withdrawalHistory: "Bank Transfer History",
     noWithdrawalsYet: "No bank withdrawals yet.",
     addBankFirst: "Add your bank account details in Profile first to withdraw.",
+    addPersonalAndBankBtn: "Add Your Personal & Bank Details",
+    addPersonalDetailsBtn: "Add Your Personal Details",
+    addBankDetailsBtn: "Add Your Bank Details",
+    addVehicleDetailsBtn: "Add Your Vehicle Details",
+    addMissingDetailsPrompt: "Complete the missing details below to withdraw your earnings:",
+    withdrawYourEarningsTitle: "Withdraw Your Earnings",
+    withdrawYourEarningsBtn: "Withdraw Your Earnings",
     insufficientBalance: "Insufficient wallet balance.",
     fullBalance: "Full Balance",
     liveTrackingOn: "Live GPS Tracking Active",

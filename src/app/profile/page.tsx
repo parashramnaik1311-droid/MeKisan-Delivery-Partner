@@ -113,7 +113,29 @@ export default function ProfilePage() {
   }, [authFetch, partner]);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("panel") === "edit") {
+      setActivePanel("edit");
+      if (sp.get("section") === "bank") {
+        window.setTimeout(() => {
+          document.getElementById("bank-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 120);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     if (!partner) return;
+    setFullName(partner.full_name || "");
+    setPhone(partner.phone || "");
+    setVehicleType(partner.vehicle_type || "bike");
+    setVehicleNumber(partner.vehicle_number || "");
+    setVillage(partner.village || "");
+    setDistrict(partner.district || "Pune");
+    setBankAccountHolder(partner.bank_account_holder || partner.full_name || "");
+    setBankIfsc(partner.bank_ifsc || "");
+    setBankName(partner.bank_name || "");
     void loadEarningsStats();
   }, [partner, loadEarningsStats]);
 
@@ -575,7 +597,7 @@ export default function ProfilePage() {
           </div>
 
           {/* Encrypted Bank Account Details */}
-          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
+          <div id="bank-section" className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                 <Landmark className="w-4 h-4" />

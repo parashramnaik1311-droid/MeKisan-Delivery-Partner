@@ -127,6 +127,34 @@ export default function EarningsPage() {
   const payableCod = summary?.codWallet?.payableToCompany ?? 0;
   const grossAvailable = summary?.grossAvailableBeforeCod ?? availableBalance;
 
+  const missingPersonal =
+    !partner?.full_name?.trim() ||
+    (partner?.phone || "").replace(/\D/g, "").length < 10 ||
+    !partner?.village?.trim();
+  const missingVehicle = !partner?.vehicle_type || !partner?.vehicle_number?.trim();
+  const missingBank = !summary?.bankConfigured;
+  const hasMissingWithdrawDetails = missingPersonal || missingVehicle || missingBank;
+
+  const missingActionLabel =
+    missingPersonal && missingBank
+      ? t.addPersonalAndBankBtn
+      : missingBank && !missingPersonal && !missingVehicle
+      ? t.addBankDetailsBtn
+      : missingPersonal && !missingBank && !missingVehicle
+      ? t.addPersonalDetailsBtn
+      : missingVehicle && !missingPersonal && !missingBank
+      ? t.addVehicleDetailsBtn
+      : missingBank
+      ? t.addBankDetailsBtn
+      : missingPersonal
+      ? t.addPersonalDetailsBtn
+      : t.addVehicleDetailsBtn;
+
+  const missingHref =
+    missingBank && !missingPersonal && !missingVehicle
+      ? "/profile?panel=edit&section=bank"
+      : "/profile?panel=edit";
+
   return (
     <MobileShell>
       {loading && !summary ? (
@@ -200,7 +228,7 @@ export default function EarningsPage() {
                   <Landmark className="w-4 h-4" />
                 </div>
                 <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  {t.withdrawToBank}
+                  {t.withdrawYourEarningsTitle}
                 </h2>
               </div>
             </div>
@@ -218,16 +246,16 @@ export default function EarningsPage() {
               </div>
             )}
 
-            {!summary?.bankConfigured ? (
-              <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3 space-y-2">
+            {hasMissingWithdrawDetails ? (
+              <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3.5 space-y-2.5">
                 <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
-                  {t.addBankFirst}
+                  {t.addMissingDetailsPrompt}
                 </p>
                 <Link
-                  href="/profile"
-                  className="inline-block px-3.5 py-2 rounded-xl mk-gradient text-white text-xs font-extrabold"
+                  href={missingHref}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl mk-gradient text-white text-xs font-extrabold shadow-sm"
                 >
-                  {t.editDetails} →
+                  <span>{missingActionLabel} →</span>
                 </Link>
               </div>
             ) : (
@@ -300,7 +328,7 @@ export default function EarningsPage() {
                     ) : (
                       <ArrowDownToLine className="w-4 h-4 text-[#FDD835]" />
                     )}
-                    <span>{withdrawing ? t.withdrawing : t.withdrawNow}</span>
+                    <span>{withdrawing ? t.withdrawing : t.withdrawYourEarningsBtn}</span>
                   </button>
                 </div>
               </form>
