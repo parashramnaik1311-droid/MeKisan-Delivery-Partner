@@ -13,10 +13,10 @@ import {
   QrCode,
   ShieldCheck,
   Smartphone,
-  Wallet,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { COMPANY_PAYEE_NAME, COMPANY_UPI_ID } from "@/lib/company";
+import { openRazorpayCheckout } from "@/lib/razorpayClient";
 import type { CodSettlementMethod, CodWalletState } from "@/lib/types";
 
 interface CodWalletSettlementCardProps {
@@ -26,13 +26,6 @@ interface CodWalletSettlementCardProps {
 }
 
 const UPI_APPS = ["Google Pay", "PhonePe", "Paytm UPI"] as const;
-const NET_BANKING_OPTIONS = [
-  "SBI Net Banking",
-  "HDFC Bank",
-  "ICICI Bank",
-  "Axis Bank",
-  "Debit Card (Visa / RuPay / Mastercard)",
-] as const;
 const BILLDESK_OPTIONS = [
   "BillDesk Instant Gateway",
   "Airtel Payments Bank",
@@ -51,11 +44,15 @@ export function CodWalletSettlementCard({
   const limit = codWallet?.codCashLimit ?? 2500;
   const usagePct = codWallet?.limitUsagePct ?? 0;
   const isBlocked = Boolean(codWallet?.isLimitExceeded);
-  const settlements = codWallet?.settlements ?? [];
+  const settlements = (codWallet?.settlements ?? []).filter(
+    (s) =>
+      (s.payment_method as string) !== "net_banking" &&
+      (s.payment_method as string) !== "debit_card"
+  );
 
   const [settleOpen, setSettleOpen] = useState(false);
   const [amountInput, setAmountInput] = useState("");
-  const [selectedTab, setSelectedTab] = useState<"upi" | "net_banking" | "billdesk">("upi");
+  const [selectedTab, setSelectedTab] = useState<"upi" | "billdesk">("upi");
   const [selectedGateway, setSelectedGateway] = useState<string>(UPI_APPS[0]);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -98,19 +95,78 @@ export function CodWalletSettlementCard({
     };
   }, [settleOpen, selectedTab, amountInput, payable, partnerId]);
 
+  const handleSettleWithRazorpay = async () => {
+    const amt = Number(amountInput || payable);
+    if (!Number.isFinite(amt) || amt < 1) return;
+    setSubmitting(true);
+    try {
+      const res = await authFetch("/api/razorpay/create-order", {
+        method: "POST",
+        body: JSON.stringify({ amount: amt, partnerId }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast({ title: t.appName, body: json.error || "Razorpay init failed", type: "error" });
+        return;
+      }
+
+      if (!json.configured || !json.keyId) {
+        showToast({
+          title: t.appName,
+          body: "Razorpay Live Setup Ready! App live झाल्यावर Keys टाकल्यावर Razorpay सुरू होईल — सध्या खालील UPI / BillDesk वापरा.",
+          type: "info",
+        });
+        return;
+      }
+
+      const rzpResp = await openRazorpayCheckout({
+        keyId: json.keyId,
+        orderId: json.order.id,
+        amountPaise: json.order.amount,
+        description: `MeKisan Partner COD Settlement (₹${amt})`,
+        notes: { partner_id: partnerId },
+      });
+
+      const settleRes = await authFetch("/api/cod-settle", {
+        method: "POST",
+        body: JSON.stringify({
+          amount: amt,
+          paymentMethod: "razorpay",
+          paymentGateway: "Razorpay Online",
+          ...rzpResp,
+        }),
+      });
+      const settleJson = await settleRes.json();
+      if (!settleRes.ok) {
+        showToast({ title: t.appName, body: settleJson.error || "Settlement failed", type: "error" });
+        return;
+      }
+
+      setSettleOpen(false);
+      showToast({
+        title: t.appName,
+        body: `${t.codSettledSuccessToast} (₹${settleJson.settlement?.amount || amt})`,
+        type: "info",
+      });
+      await onSettled();
+    } catch (err) {
+      showToast({
+        title: t.appName,
+        body: err instanceof Error ? err.message : "Razorpay checkout cancelled",
+        type: "error",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSettleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Number(amountInput);
     if (!Number.isFinite(amt) || amt <= 0) return;
 
     const method: CodSettlementMethod =
-      selectedTab === "upi"
-        ? "upi"
-        : selectedTab === "billdesk"
-        ? "billdesk"
-        : selectedGateway.toLowerCase().includes("card")
-        ? "debit_card"
-        : "net_banking";
+      selectedTab === "billdesk" ? "billdesk" : "upi";
 
     setSubmitting(true);
     try {
@@ -311,8 +367,19 @@ export function CodWalletSettlementCard({
             </div>
           </div>
 
-              {/* 3 Digital Payment Channels (Zomato Style) */}
-              <div className="grid grid-cols-3 gap-1.5">
+              {/* Instant Razorpay Gateway (Active Test/Live Keys) */}
+              <button
+                type="button"
+                disabled={submitting || !amountInput || Number(amountInput) <= 0}
+                onClick={() => void handleSettleWithRazorpay()}
+                className="w-full min-h-[46px] py-2.5 px-3 rounded-xl bg-[#072654] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+              >
+                <CreditCard className="w-4 h-4 text-[#528FF0]" />
+                <span>Pay with Razorpay (UPI / Card)</span>
+              </button>
+
+              {/* 2 Digital Payment Channels: UPI & BillDesk Only */}
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -327,21 +394,6 @@ export function CodWalletSettlementCard({
                 >
                   <Smartphone className="w-4 h-4" />
                   <span>UPI Apps</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedTab("net_banking");
-                    setSelectedGateway(NET_BANKING_OPTIONS[0]);
-                  }}
-                  className={`py-2 px-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 ${
-                    selectedTab === "net_banking"
-                      ? "border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-900/40 dark:text-[#FDD835]"
-                      : "border-slate-200 dark:border-emerald-900 bg-white dark:bg-[#102016] text-slate-600 dark:text-slate-300"
-                  }`}
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Bank / Card</span>
                 </button>
                 <button
                   type="button"
@@ -402,30 +454,6 @@ export function CodWalletSettlementCard({
                     <QrCode className="w-3.5 h-3.5" />
                     <span>Open {selectedGateway}</span>
                   </a>
-                </div>
-              )}
-
-              {selectedTab === "net_banking" && (
-                <div className="rounded-xl bg-white dark:bg-[#102016] p-3 border border-emerald-200 dark:border-emerald-800 space-y-2">
-                  <p className="text-xs font-extrabold text-emerald-800 dark:text-[#FDD835]">
-                    {t.codSettleNetBankingTitle}
-                  </p>
-                  <div className="space-y-1.5">
-                    {NET_BANKING_OPTIONS.map((opt) => (
-                      <label
-                        key={opt}
-                        className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-emerald-900 px-3 py-2 text-xs font-bold cursor-pointer"
-                      >
-                        <input
-                          type="radio"
-                          name="codGateway"
-                          checked={selectedGateway === opt}
-                          onChange={() => setSelectedGateway(opt)}
-                        />
-                        <span>{opt}</span>
-                      </label>
-                    ))}
-                  </div>
                 </div>
               )}
 

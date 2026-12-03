@@ -221,11 +221,11 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (!aadhaarFrontUrl || !aadhaarBackUrl || !selfieUrl || !panUrl || !dlUrl || !rcUrl || !insuranceUrl) {
+  if (!aadhaarFrontUrl || !aadhaarBackUrl || !selfieUrl || !panUrl || !dlUrl || !rcUrl) {
     return NextResponse.json(
       {
         error:
-          "All KYC documents (Aadhaar Front & Back, PAN Card, Driving License, Vehicle RC, Insurance & Live Selfie) are required.",
+          "Mandatory KYC documents (Aadhaar Front & Back, PAN Card, Driving License, Vehicle RC & Live Selfie) are required. Insurance is optional.",
       },
       { status: 400 }
     );
@@ -450,7 +450,7 @@ export async function PATCH(request: Request) {
         return NextResponse.json(
           {
             error:
-              "Cannot go Online until KYC (Aadhaar, PAN, Driving License, RC, Insurance & Selfie) is VERIFIED by Admin.",
+              "Cannot go Online until KYC (Aadhaar, PAN, Driving License, Vehicle RC & Selfie) is VERIFIED by Admin.",
             code: "KYC_NOT_VERIFIED",
           },
           { status: 403 }

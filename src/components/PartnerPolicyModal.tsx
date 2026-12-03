@@ -7,7 +7,7 @@ const PARTNER_CLAUSES = {
   en: [
     {
       title: "1. Mandatory KYC Approval Gate",
-      body: "Partners cannot go Online until all documents—Aadhaar (Front & Back), PAN Card, Driving License, Vehicle RC, Insurance, and Live Selfie—are uploaded and approved as VERIFIED by Admin.",
+      body: "Partners cannot go Online until mandatory documents—Aadhaar (Front & Back), PAN Card, Driving License, Vehicle RC, and Live Selfie—are uploaded and approved as VERIFIED by Admin. Vehicle Insurance is optional.",
     },
     {
       title: "2. Anti-Proxy Device Lock & Selfie Check",
@@ -15,7 +15,7 @@ const PARTNER_CLAUSES = {
     },
     {
       title: "3. COD Cash Float Limit (₹2,500 Max)",
-      body: "Cash collected on COD orders is tracked against your pending COD wallet. If pending COD cash reaches or exceeds ₹2,500, new COD assignments pause automatically until you deposit/settle via UPI or bank transfer.",
+      body: "Cash collected on COD orders is tracked against your pending COD wallet. If pending COD cash reaches or exceeds ₹2,500, new COD assignments pause automatically until you settle via UPI or BillDesk.",
     },
     {
       title: "4. Photo + OTP Order Integrity & Cancellation Penalties",
@@ -29,7 +29,7 @@ const PARTNER_CLAUSES = {
   mr: [
     {
       title: "१. अनिवार्य KYC पडताळणी (VERIFIED नंतरच Online)",
-      body: "आधार कार्ड (पुढे व मागे), पॅन कार्ड (PAN), ड्रायव्हिंग लायसन्स (DL), वाहन RC, इन्शुरन्स आणि लाइव्ह सेल्फी अपलोड करून अ‍ॅडमिनकडून VERIFIED मंजुरी मिळेपर्यंत तुम्ही Online ड्युटी सुरू करू शकणार नाही.",
+      body: "आधार कार्ड (पुढे व मागे), पॅन कार्ड (PAN), ड्रायव्हिंग लायसन्स (DL), वाहन RC आणि लाइव्ह सेल्फी अपलोड करून अ‍ॅडमिनकडून VERIFIED मंजुरी मिळेपर्यंत तुम्ही Online ड्युटी सुरू करू शकणार नाही. वाहन इन्शुरन्स ऐच्छिक (Optional) आहे.",
     },
     {
       title: "२. डिव्हाइस लॉक आणि दर ५ डिलिव्हरीनंतर लाइव्ह सेल्फी",
@@ -37,7 +37,7 @@ const PARTNER_CLAUSES = {
     },
     {
       title: "३. COD कॅश मर्यादा (₹२,५०० कमाल लिमिट)",
-      body: "COD ऑर्डर्समधून गोळा केलेली रोख रक्कम तुमच्या खात्यात मोजली जाते. प्रलंबित रक्कम ₹२,५०० किंवा त्यापेक्षा जास्त झाल्यास नवीन COD ऑर्डर्स आपोआप थांबतात; UPI / QR ने रक्कम भरल्यावरच ऑर्डर्स पुन्हा सुरू होतील.",
+      body: "COD ऑर्डर्समधून गोळा केलेली रोख रक्कम तुमच्या खात्यात मोजली जाते. प्रलंबित रक्कम ₹२,५०० किंवा त्यापेक्षा जास्त झाल्यास नवीन COD ऑर्डर्स आपोआप थांबतात; UPI / BillDesk ने रक्कम भरल्यावरच ऑर्डर्स पुन्हा सुरू होतील.",
     },
     {
       title: "४. पिकअप व ड्रॉप वेळी फोटो पुरावा + OTP आणि रद्दीकरण दंड",

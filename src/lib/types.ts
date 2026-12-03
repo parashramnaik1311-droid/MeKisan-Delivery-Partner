@@ -204,9 +204,8 @@ export interface IncentiveSlabProgress {
 
 export type CodSettlementMethod =
   | "upi"
-  | "net_banking"
-  | "debit_card"
   | "billdesk"
+  | "razorpay"
   | "weekly_payout_deduction";
 
 export interface CodSettlementRecord {

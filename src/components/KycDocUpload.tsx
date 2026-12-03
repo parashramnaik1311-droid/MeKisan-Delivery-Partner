@@ -21,6 +21,7 @@ interface KycDocUploadProps {
   value: string | null;
   onChange: (url: string) => void;
   preferSelfieCamera?: boolean;
+  required?: boolean;
 }
 
 export function KycDocUpload({
@@ -29,6 +30,7 @@ export function KycDocUpload({
   value,
   onChange,
   preferSelfieCamera = false,
+  required = true,
 }: KycDocUploadProps) {
   const { t, authFetch, showToast } = useApp();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -68,7 +70,8 @@ export function KycDocUpload({
     <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-800/70 bg-slate-50/70 dark:bg-[#0a160f] p-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-          {label} *
+          {label}
+          {required ? " *" : " (Optional)"}
         </span>
         {value && (
           <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">

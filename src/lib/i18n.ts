@@ -392,7 +392,7 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     codCashSettledLabel: "जमा केलेली रोख",
     codLimitExceededTitle: "COD कॅश लिमिट पूर्ण झाली — नवीन ऑर्डर्स बंद!",
     codLimitExceededDesc:
-      "नवीन ऑर्डर्स सुरू करण्यासाठी खालील UPI, नेट बँकिंग किंवा BillDesk द्वारे थकीत कॅश त्वरित भरा.",
+      "नवीन ऑर्डर्स सुरू करण्यासाठी खालील UPI किंवा BillDesk द्वारे थकीत कॅश त्वरित भरा.",
     settleCodOnlineBtn: "ऑनलाइन पैसे जमा करा",
     settleAmountBtn: "रक्कम सेटल करा (Settle Amount)",
     advanceCreditLabel: "अॅडव्हान्स जमा शिल्लक",
@@ -613,7 +613,7 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     codCashSettledLabel: "सेटल किया गया कैश",
     codLimitExceededTitle: "COD कैश लिमिट पूरी हो गई — नए ऑर्डर बंद!",
     codLimitExceededDesc:
-      "नए ऑर्डर दोबारा शुरू करने के लिए UPI, नेट बैंकिंग या BillDesk से कैश तुरंत जमा करें।",
+      "नए ऑर्डर दोबारा शुरू करने के लिए UPI या BillDesk से कैश तुरंत जमा करें।",
     settleCodOnlineBtn: "ऑनलाइन पैसे जमा करें",
     settleAmountBtn: "राशि सेटल करें (Settle Amount)",
     advanceCreditLabel: "एडवांस जमा बैलेंस",
@@ -834,7 +834,7 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     codCashSettledLabel: "Total Settled",
     codLimitExceededTitle: "COD Limit Reached — New Orders Paused!",
     codLimitExceededDesc:
-      "Clear your floating COD cash via UPI, Net Banking, or BillDesk below to resume getting new orders immediately.",
+      "Clear your floating COD cash via UPI or BillDesk below to resume getting new orders immediately.",
     settleCodOnlineBtn: "Settle COD Cash Online",
     settleAmountBtn: "Settle Amount",
     advanceCreditLabel: "Advance Paid Credit",

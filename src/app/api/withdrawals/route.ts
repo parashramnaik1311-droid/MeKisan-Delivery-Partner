@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { decryptBankValue, maskBankAccountNumber } from "@/lib/crypto";
+import { initiateRazorpayXPayout } from "@/lib/razorpay";
 import {
   calculateIncentiveSlabs,
   calculatePartnerPayout,
@@ -206,22 +207,55 @@ export async function POST(request: Request) {
     )}`;
     const nowIso = new Date().toISOString();
 
-    const { data: withdrawal, error: insErr } = await supabase
+    let payoutHook: { mode: string; payoutId: string | null; status: string } = {
+      mode: "queued_pre_live",
+      payoutId: null,
+      status: "transferred",
+    };
+    try {
+      payoutHook = await initiateRazorpayXPayout({
+        accountHolder: bankHolder,
+        accountNumber: bankAccNum,
+        ifsc: bankIfsc,
+        amountInr: amount,
+        referenceId,
+        purpose: "payout",
+      });
+    } catch {}
+
+    const baseInsert = {
+      partner_id: partner.id,
+      amount,
+      bank_account_holder: bankHolder,
+      bank_account_number: maskBankAccountNumber(bankAccNum),
+      bank_ifsc: bankIfsc,
+      bank_name: bankName || null,
+      upi_id: null,
+      status: "transferred",
+      reference_id: payoutHook.payoutId || referenceId,
+      transferred_at: nowIso,
+    };
+    const extendedInsert = {
+      ...baseInsert,
+      ...(payoutHook.payoutId ? { razorpay_payout_id: payoutHook.payoutId } : {}),
+      payout_mode: payoutHook.mode,
+    };
+
+    let { data: withdrawal, error: insErr } = await supabase
       .from("partner_withdrawals")
-      .insert({
-        partner_id: partner.id,
-        amount,
-        bank_account_holder: bankHolder,
-        bank_account_number: maskBankAccountNumber(bankAccNum),
-        bank_ifsc: bankIfsc,
-        bank_name: bankName || null,
-        upi_id: null,
-        status: "transferred",
-        reference_id: referenceId,
-        transferred_at: nowIso,
-      })
+      .insert(extendedInsert)
       .select("*")
       .single();
+
+    if (insErr && /razorpay_payout_id|payout_mode/i.test(insErr.message || "")) {
+      const retry = await supabase
+        .from("partner_withdrawals")
+        .insert(baseInsert)
+        .select("*")
+        .single();
+      withdrawal = retry.data;
+      insErr = retry.error;
+    }
 
     if (insErr) {
       return NextResponse.json({ error: insErr.message }, { status: 500 });

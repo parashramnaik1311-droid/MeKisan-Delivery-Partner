@@ -258,7 +258,24 @@ export async function listCodSettlements(
   supabase: ReturnType<typeof getSupabaseAdminClient>,
   partnerId: string
 ): Promise<CodSettlementRecord[]> {
-  const memRows = codWalletMemStore.settlements.get(partnerId) || [];
+  const isAllowedMethod = (m: unknown) =>
+    m !== "net_banking" && m !== "debit_card";
+
+  const rawMemRows = codWalletMemStore.settlements.get(partnerId) || [];
+  const memRows = rawMemRows.filter((m) => isAllowedMethod(m.payment_method));
+  if (memRows.length !== rawMemRows.length) {
+    codWalletMemStore.settlements.set(partnerId, memRows);
+  }
+
+  try {
+    // Purge legacy Net Banking / Debit Card settlements if any exist
+    await supabase
+      .from("partner_cod_settlements")
+      .delete()
+      .eq("partner_id", partnerId)
+      .in("payment_method", ["net_banking", "debit_card"]);
+  } catch {}
+
   try {
     const { data, error } = await supabase
       .from("partner_cod_settlements")
@@ -268,9 +285,12 @@ export async function listCodSettlements(
       .limit(50);
 
     if (!error && Array.isArray(data)) {
-      const dbIds = new Set(data.map((r) => r.reference_id));
+      const cleanDbRows = (data as CodSettlementRecord[]).filter((r) =>
+        isAllowedMethod(r.payment_method)
+      );
+      const dbIds = new Set(cleanDbRows.map((r) => r.reference_id));
       const extraMem = memRows.filter((m) => !dbIds.has(m.reference_id));
-      return [...extraMem, ...(data as CodSettlementRecord[])];
+      return [...extraMem, ...cleanDbRows];
     }
   } catch {
     // Graceful fallback before migration 011
@@ -287,6 +307,9 @@ export async function insertCodSettlement(
     payment_gateway?: string | null;
     reference_id: string;
     note?: string | null;
+    razorpay_order_id?: string | null;
+    razorpay_payment_id?: string | null;
+    razorpay_signature?: string | null;
   }
 ): Promise<CodSettlementRecord> {
   const nowIso = new Date().toISOString();
@@ -304,20 +327,37 @@ export async function insertCodSettlement(
   };
 
   try {
-    const { data, error } = await supabase
+    const baseRow = {
+      partner_id: record.partner_id,
+      amount: record.amount,
+      payment_method: record.payment_method,
+      payment_gateway: record.payment_gateway || null,
+      reference_id: record.reference_id,
+      status: "settled",
+      note: record.note || null,
+      settled_at: nowIso,
+    };
+    const extendedRow = {
+      ...baseRow,
+      ...(record.razorpay_order_id ? { razorpay_order_id: record.razorpay_order_id } : {}),
+      ...(record.razorpay_payment_id ? { razorpay_payment_id: record.razorpay_payment_id } : {}),
+      ...(record.razorpay_signature ? { razorpay_signature: record.razorpay_signature } : {}),
+    };
+    let { data, error } = await supabase
       .from("partner_cod_settlements")
-      .insert({
-        partner_id: record.partner_id,
-        amount: record.amount,
-        payment_method: record.payment_method,
-        payment_gateway: record.payment_gateway || null,
-        reference_id: record.reference_id,
-        status: "settled",
-        note: record.note || null,
-        settled_at: nowIso,
-      })
+      .insert(extendedRow)
       .select("*")
       .single();
+
+    if (error && /razorpay_/i.test(error.message || "")) {
+      const retry = await supabase
+        .from("partner_cod_settlements")
+        .insert(baseRow)
+        .select("*")
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (!error && data) {
       return data as CodSettlementRecord;

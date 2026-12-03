@@ -649,6 +649,7 @@ export default function ProfilePage() {
                 label="Vehicle Insurance"
                 value={insuranceUrl}
                 onChange={setInsuranceUrl}
+                required={false}
               />
             </div>
 
@@ -1063,7 +1064,7 @@ export default function ProfilePage() {
           <div className="rounded-2xl bg-slate-50 dark:bg-[#0a160f] border border-slate-200/70 dark:border-emerald-900/50 p-3.5 space-y-2 text-xs">
             <p className="font-extrabold text-slate-900 dark:text-white">{t.faqTitle}</p>
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-              • <strong>COD Cash Limit:</strong> UPI, Net Banking किंवा BillDesk द्वारे रोख रक्कम सेटल केल्यास ऑर्डर्स त्वरित सुरू होतात.
+              • <strong>COD Cash Limit:</strong> UPI किंवा BillDesk द्वारे रोख रक्कम सेटल केल्यास ऑर्डर्स त्वरित सुरू होतात.
             </p>
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
               • <strong>Weekly Payout:</strong> दर आठवड्याच्या पूर्ण ऑर्डर्स, अंतर, ऑर्डर मूल्य व स्लॅब बोनस मधून शिल्लक COD कॅश वजा होऊन निव्वळ रक्कम बँक खात्यात येते.

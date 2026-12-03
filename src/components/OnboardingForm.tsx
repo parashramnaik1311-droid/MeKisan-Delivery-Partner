@@ -133,11 +133,10 @@ export function OnboardingForm() {
       !panUrl ||
       !dlUrl ||
       !rcUrl ||
-      !insuranceUrl ||
       !selfieUrl
     ) {
       setError(
-        "Please upload all mandatory KYC documents: Aadhaar (Front/Back), PAN Card, Driving License, Vehicle RC, Insurance & Live Selfie."
+        "Please upload all mandatory KYC documents: Aadhaar (Front/Back), PAN Card, Driving License, Vehicle RC & Live Selfie. Vehicle Insurance is optional."
       );
       return;
     }
@@ -385,7 +384,7 @@ export function OnboardingForm() {
               <span>{t.kycSectionTitle}</span>
             </h2>
             <p className="text-[11px] font-medium text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-2">
-              Go Online unlocks after Admin verifies all documents (Aadhaar, PAN, Driving License, Vehicle RC, Insurance & Selfie).
+              Go Online unlocks after Admin verifies mandatory KYC documents (Aadhaar, PAN, Driving License, Vehicle RC & Selfie). Vehicle Insurance is optional.
             </p>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -424,6 +423,7 @@ export function OnboardingForm() {
                 label="Vehicle Insurance"
                 value={insuranceUrl}
                 onChange={setInsuranceUrl}
+                required={false}
               />
             </div>
 

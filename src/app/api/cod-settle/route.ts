@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { computeCodWalletState, insertCodSettlement } from "@/lib/payoutAndCod";
+import { getRazorpayConfig, verifyRazorpaySignature } from "@/lib/razorpay";
 import type { CodSettlementMethod, DeliveryPartner } from "@/lib/types";
 
 export async function GET(request: Request) {
@@ -35,6 +36,9 @@ export async function POST(request: Request) {
     paymentMethod?: CodSettlementMethod;
     paymentGateway?: string;
     referenceId?: string;
+    razorpay_order_id?: string;
+    razorpay_payment_id?: string;
+    razorpay_signature?: string;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -63,29 +67,55 @@ export async function POST(request: Request) {
 
   const settleAmount = requestedAmount;
   const isAdvance = currentWallet.payableToCompany <= 0 || settleAmount > currentWallet.payableToCompany;
-  const validMethods = new Set<CodSettlementMethod>([
-    "upi",
-    "net_banking",
-    "debit_card",
-    "billdesk",
-  ]);
+  const requestedMethod = String(body.paymentMethod || "upi").trim();
+  if (requestedMethod === "net_banking" || requestedMethod === "debit_card") {
+    return NextResponse.json(
+      { error: "Net Banking is removed. Please settle COD cash via UPI, BillDesk, or Razorpay." },
+      { status: 400 }
+    );
+  }
   const method: CodSettlementMethod =
-    body.paymentMethod && validMethods.has(body.paymentMethod)
-      ? body.paymentMethod
+    requestedMethod === "billdesk"
+      ? "billdesk"
+      : requestedMethod === "razorpay"
+      ? "razorpay"
       : "upi";
+
+  if (method === "razorpay") {
+    const rzpCfg = getRazorpayConfig();
+    if (rzpCfg.configured) {
+      const ok = verifyRazorpaySignature({
+        orderId: String(body.razorpay_order_id || ""),
+        paymentId: String(body.razorpay_payment_id || ""),
+        signature: String(body.razorpay_signature || ""),
+      });
+      if (!ok) {
+        return NextResponse.json(
+          { error: "Invalid Razorpay payment signature.", code: "RAZORPAY_SIGNATURE_INVALID" },
+          { status: 400 }
+        );
+      }
+    } else {
+      return NextResponse.json(
+        {
+          error: "Razorpay keys are not configured yet. Use UPI Apps or BillDesk until go-live.",
+          code: "RAZORPAY_NOT_CONFIGURED",
+        },
+        { status: 503 }
+      );
+    }
+  }
 
   const gateway =
     String(body.paymentGateway || "").trim() ||
-    (method === "upi"
-      ? "UPI (GPay / PhonePe / Paytm)"
-      : method === "billdesk"
+    (method === "billdesk"
       ? "BillDesk / Payments Bank"
-      : method === "debit_card"
-      ? "Debit Card"
-      : "Net Banking");
+      : method === "razorpay"
+      ? "Razorpay Online"
+      : "UPI (GPay / PhonePe / Paytm)");
 
   const referenceId =
-    String(body.referenceId || "").trim().toUpperCase() ||
+    String(body.razorpay_payment_id || body.referenceId || "").trim().toUpperCase() ||
     `CODS-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
   const settlement = await insertCodSettlement(supabase, {
@@ -94,6 +124,9 @@ export async function POST(request: Request) {
     payment_method: method,
     payment_gateway: gateway,
     reference_id: referenceId,
+    razorpay_order_id: body.razorpay_order_id || null,
+    razorpay_payment_id: body.razorpay_payment_id || null,
+    razorpay_signature: body.razorpay_signature || null,
     note: isAdvance
       ? `Advance / COD settlement via ${gateway}`
       : `Online COD settlement via ${gateway}`,
