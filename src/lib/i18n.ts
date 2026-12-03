@@ -171,6 +171,8 @@ type Dict = {
   codLimitExceededTitle: string;
   codLimitExceededDesc: string;
   settleCodOnlineBtn: string;
+  generateQrToPayCompanyBtn: string;
+  codQrKeepCashHint: string;
   payFullCodBtn: string;
   codSettleUpiTitle: string;
   codSettleNetBankingTitle: string;
@@ -390,6 +392,8 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     codLimitExceededDesc:
       "नवीन ऑर्डर्स सुरू करण्यासाठी खालील UPI, नेट बँकिंग किंवा BillDesk द्वारे थकीत कॅश त्वरित भरा.",
     settleCodOnlineBtn: "ऑनलाइन पैसे जमा करा",
+    generateQrToPayCompanyBtn: "कंपनीला पे करण्यासाठी QR तयार करा",
+    codQrKeepCashHint: "हा QR GPay / PhonePe ने स्कॅन करून कंपनीला जमा करा व रोख कॅश स्वतःकडे ठेवा.",
     payFullCodBtn: "संपूर्ण रक्कम भरा",
     codSettleUpiTitle: "UPI (GPay / PhonePe / Paytm)",
     codSettleNetBankingTitle: "नेट बँकिंग / डेबिट कार्ड",
@@ -607,6 +611,8 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     codLimitExceededDesc:
       "नए ऑर्डर दोबारा शुरू करने के लिए UPI, नेट बैंकिंग या BillDesk से कैश तुरंत जमा करें।",
     settleCodOnlineBtn: "ऑनलाइन पैसे जमा करें",
+    generateQrToPayCompanyBtn: "कंपनी को भुगतान के लिए QR बनाएं",
+    codQrKeepCashHint: "इस QR को GPay / PhonePe से स्कैन करके कंपनी को दें और कैश अपने पास रखें।",
     payFullCodBtn: "पूरी राशि भरें",
     codSettleUpiTitle: "UPI (GPay / PhonePe / Paytm)",
     codSettleNetBankingTitle: "नेट बैंकिंग / डेबिट कार्ड",
@@ -824,6 +830,8 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     codLimitExceededDesc:
       "Clear your floating COD cash via UPI, Net Banking, or BillDesk below to resume getting new orders immediately.",
     settleCodOnlineBtn: "Settle COD Cash Online",
+    generateQrToPayCompanyBtn: "Generate QR to Pay Company",
+    codQrKeepCashHint: "Pay via GPay / PhonePe QR to settle company dues & keep your collected cash.",
     payFullCodBtn: "Pay Full Payable",
     codSettleUpiTitle: "UPI (GPay / PhonePe / Paytm)",
     codSettleNetBankingTitle: "Net Banking / Debit Card",

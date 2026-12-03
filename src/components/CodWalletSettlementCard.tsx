@@ -240,20 +240,34 @@ export function CodWalletSettlementCard({
       {/* Online Settlement Trigger / Form */}
       {payable > 0 && (
         <>
-          <button
-            type="button"
-            onClick={() => setSettleOpen((v) => !v)}
-            className={`w-full min-h-[48px] py-3 px-4 rounded-[12px] text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition active:scale-[0.99] ${
-              isBlocked
-                ? "bg-rose-600 hover:bg-rose-700 text-white"
-                : "mk-gradient text-white"
-            }`}
-          >
-            <Wallet className="w-4 h-4 text-[#FDD835]" />
-            <span>
-              {t.settleCodOnlineBtn} (₹{payable})
-            </span>
-          </button>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTab("upi");
+                setSelectedGateway("Google Pay");
+                setSettleOpen(true);
+              }}
+              className={`w-full min-h-[48px] py-3 px-4 rounded-[12px] text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition active:scale-[0.99] ${
+                isBlocked
+                  ? "bg-rose-600 hover:bg-rose-700 text-white"
+                  : "mk-gradient text-white"
+              }`}
+            >
+              <QrCode className="w-4 h-4 text-[#FDD835] shrink-0" />
+              <span>
+                {t.generateQrToPayCompanyBtn} (₹{payable})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettleOpen((v) => !v)}
+              className="w-full min-h-[48px] py-3 px-4 rounded-[12px] border border-emerald-600 bg-white dark:bg-[#0a160f] text-emerald-800 dark:text-[#FDD835] text-sm font-extrabold flex items-center justify-center gap-2 transition active:scale-[0.99]"
+            >
+              <Wallet className="w-4 h-4 shrink-0" />
+              <span>{t.settleCodOnlineBtn}</span>
+            </button>
+          </div>
 
           {settleOpen && (
             <form
@@ -362,9 +376,12 @@ export function CodWalletSettlementCard({
                   </div>
                   {qrUrl && (
                     <div className="mx-auto inline-block rounded-xl border border-emerald-200 bg-white p-2">
-                      <img src={qrUrl} alt="MeKisan COD UPI QR" className="w-36 h-36 object-contain" />
+                      <img src={qrUrl} alt="MeKisan COD UPI QR" className="w-40 h-40 object-contain" />
                     </div>
                   )}
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                    {t.codQrKeepCashHint}
+                  </p>
                   <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
                     UPI: {COMPANY_UPI_ID}
                   </p>
