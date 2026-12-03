@@ -701,9 +701,6 @@ export default function ProfilePage() {
                   <p className="text-xl font-black text-emerald-800 dark:text-[#FDD835] mt-1">
                     {inc?.weeklyOrders ?? earningsData?.weeklyDeliveries ?? 0} Orders
                   </p>
-                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
-                    Weekly Bonus: +₹{inc?.weeklyBonusEarned ?? 0}
-                  </p>
                 </div>
 
                 <div className="rounded-2xl bg-emerald-50 dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 p-3">
@@ -714,7 +711,7 @@ export default function ProfilePage() {
                     ₹{earningsData?.weeklyEarnings ?? 0}
                   </p>
                   <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
-                    Total Bonus: ₹{inc?.totalIncentiveBonuses ?? 0}
+                    Daily Bonus: ₹{inc?.totalIncentiveBonuses ?? 0}
                   </p>
                 </div>
               </div>
@@ -746,30 +743,32 @@ export default function ProfilePage() {
                     </div>
                   </div>
 
-                  {/* Weekly Slabs */}
-                  <div className="space-y-2">
-                    <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                      {t.weeklySlabsLabel}
-                    </p>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {rateCard.weeklySlabs.map((slab) => {
-                        const hit = (inc?.weeklyOrders ?? 0) >= slab.orders;
-                        return (
-                          <div
-                            key={slab.orders}
-                            className={`rounded-xl p-2 text-center border ${
-                              hit
-                                ? "bg-emerald-700 text-white border-emerald-700"
-                                : "bg-slate-50 dark:bg-[#0a160f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-emerald-900"
-                            }`}
-                          >
-                            <p className="text-[11px] font-bold">{slab.orders}/wk</p>
-                            <p className="text-xs font-black mt-0.5">+₹{slab.bonus}</p>
-                          </div>
-                        );
-                      })}
+                  {/* Weekly Slabs (hidden when weekly bonus is disabled) */}
+                  {rateCard.weeklySlabs.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                        {t.weeklySlabsLabel}
+                      </p>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {rateCard.weeklySlabs.map((slab) => {
+                          const hit = (inc?.weeklyOrders ?? 0) >= slab.orders;
+                          return (
+                            <div
+                              key={slab.orders}
+                              className={`rounded-xl p-2 text-center border ${
+                                hit
+                                  ? "bg-emerald-700 text-white border-emerald-700"
+                                  : "bg-slate-50 dark:bg-[#0a160f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-emerald-900"
+                              }`}
+                            >
+                              <p className="text-[11px] font-bold">{slab.orders}/wk</p>
+                              <p className="text-xs font-black mt-0.5">+₹{slab.bonus}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Payout Rate Card Formula */}
                   <div className="pt-2 border-t border-slate-200/70 dark:border-emerald-900/50 space-y-2">
@@ -812,7 +811,7 @@ export default function ProfilePage() {
                           4. {t.surgePayLabel}
                         </span>
                         <span className="font-black text-emerald-700 dark:text-[#FDD835]">
-                          +₹{rateCard.peakSurgePay} – ₹{rateCard.rainSurgePay}
+                          +₹{rateCard.peakSurgePay} Fixed
                         </span>
                       </div>
                     </div>

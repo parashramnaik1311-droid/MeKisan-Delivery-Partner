@@ -10,26 +10,21 @@ import type {
 } from "@/lib/types";
 
 export const RATE_CARD: RateCardSummary = {
-  basePay: 25, // ₹25 guaranteed base pay
+  basePay: 20, // ₹20 guaranteed base pay
   baseDistanceKm: 5, // Covers first 5 km (First Mile + Last Mile)
   extraPerKm: 8, // ₹8/km beyond 5 km
   orderValuePer500: 5, // +₹5 per ₹500 order value (bulk agri handling pay)
   orderValueCap: 40, // Max ₹40 order-value bonus per trip
-  peakSurgePay: 15, // Peak morning/evening dispatch hours
-  lateNightSurgePay: 25, // Late night 9 PM – 6 AM IST
-  rainSurgePay: 30, // Rain / weather surge
+  peakSurgePay: 20, // Fixed ₹20 surge pay
+  lateNightSurgePay: 20, // Fixed ₹20 surge pay (9 PM – 6 AM IST)
+  rainSurgePay: 20, // Fixed ₹20 rain/weather surge
   dailySlabs: [
     { orders: 5, bonus: 50 },
     { orders: 10, bonus: 120 },
     { orders: 15, bonus: 200 },
     { orders: 20, bonus: 300 },
   ],
-  weeklySlabs: [
-    { orders: 10, bonus: 100 },
-    { orders: 20, bonus: 220 },
-    { orders: 35, bonus: 350 },
-    { orders: 60, bonus: 600 },
-  ],
+  weeklySlabs: [],
 };
 
 // In-memory fallback mirror in case migration 011 has not yet been executed in Supabase
@@ -75,10 +70,10 @@ export function getIstWeekBoundaries() {
 
 /**
  * Computes Zomato/Swiggy-style Partner Payout:
- * 1. Base Pay (₹25 for first 5 km, even for 1–2 km orders)
+ * 1. Base Pay (₹20 for first 5 km, even for 1–2 km orders)
  * 2. Long Distance Pay (₹8/km after 5 km counting First Mile + Last Mile)
  * 3. Order Value Bonus (+₹5 per ₹500 order total, capped at ₹40)
- * 4. Surge Pay (Peak / Late Night ₹15–₹25+)
+ * 4. Surge Pay (Fixed ₹20 during peak / late night hours)
  */
 export function calculatePartnerPayout(params: {
   partnerLat?: number | null;
@@ -124,7 +119,7 @@ export function calculatePartnerPayout(params: {
       long_distance_pay: longDist,
       order_value_pay: orderValuePay,
       surge_pay: surgePay,
-      surge_label: surgePay >= 25 ? "Late Night Surge" : surgePay > 0 ? "Peak Surge" : "",
+      surge_label: surgePay > 0 ? "Fixed Surge" : "",
       total_payout: Math.round(sb.partner_total_payout),
     };
   }
@@ -171,10 +166,10 @@ export function calculatePartnerPayout(params: {
   let surgeLabel = "";
   if (hour >= 21 || hour < 6) {
     surgePay = RATE_CARD.lateNightSurgePay;
-    surgeLabel = "Late Night Surge";
+    surgeLabel = "Fixed Surge";
   } else if ((hour >= 7 && hour <= 10) || (hour >= 17 && hour <= 20)) {
     surgePay = RATE_CARD.peakSurgePay;
-    surgeLabel = "Peak Hour Bonus";
+    surgeLabel = "Fixed Surge";
   }
 
   const rateCardTotal = basePay + longDistancePay + orderValuePay + surgePay;
