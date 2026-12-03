@@ -14,6 +14,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { TRANSLATIONS } from "@/lib/i18n";
 import type { DeliveryOrder, DeliveryPartner, Lang } from "@/lib/types";
 import { playOrderAlertSound, triggerBrowserNotification } from "@/lib/notifications";
+import { getPartnerDeviceId } from "@/lib/deviceFingerprint";
 
 interface ToastMessage {
   id: string;
@@ -50,6 +51,9 @@ interface AppContextValue {
   migrationRequired: boolean;
   togglingDuty: boolean;
   toggleOnline: () => Promise<void>;
+  liveSelfieModalOpen: boolean;
+  setLiveSelfieModalOpen: (open: boolean) => void;
+  submitLiveSelfieGoOnline: (selfieUrl: string) => Promise<void>;
   refreshPartner: () => Promise<DeliveryPartner | null>;
   authFetch: (input: string, init?: RequestInit) => Promise<Response>;
   signOut: () => Promise<void>;
@@ -100,6 +104,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isStandalone, setIsStandalone] = useState(false);
   const [updatingGps, setUpdatingGps] = useState(false);
   const [gpsDateKey, setGpsDateKey] = useState<string | null>(null);
+  const [liveSelfieModalOpen, setLiveSelfieModalOpen] = useState(false);
 
   const seenOrderIdsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -248,6 +253,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const headers = new Headers(init?.headers);
       if (currentToken) {
         headers.set("Authorization", `Bearer ${currentToken}`);
+      }
+      const devId = getPartnerDeviceId();
+      if (devId && !headers.has("x-device-id")) {
+        headers.set("x-device-id", devId);
       }
       if (init?.body && !headers.has("Content-Type")) {
         headers.set("Content-Type", "application/json");
@@ -645,16 +654,68 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await authFetch("/api/partner", {
         method: "PATCH",
-        body: JSON.stringify({ is_online: nextOnline, lat, lng }),
+        body: JSON.stringify({
+          is_online: nextOnline,
+          lat,
+          lng,
+          device_fingerprint_id: getPartnerDeviceId(),
+        }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         if (data.partner) setPartner(data.partner);
+      } else {
+        if (data.code === "LIVE_SELFIE_REQUIRED") {
+          setLiveSelfieModalOpen(true);
+        }
+        showToast({
+          title: t.appName,
+          body: data.error || "Unable to update duty status",
+          type: "error",
+        });
       }
     } finally {
       setTogglingDuty(false);
     }
-  }, [authFetch, notificationsEnabled, partner, togglingDuty]);
+  }, [authFetch, notificationsEnabled, partner, showToast, t.appName, togglingDuty]);
+
+  const submitLiveSelfieGoOnline = useCallback(
+    async (selfieUrl: string) => {
+      if (!partner || !selfieUrl.trim()) return;
+      setTogglingDuty(true);
+      try {
+        const res = await authFetch("/api/partner", {
+          method: "PATCH",
+          body: JSON.stringify({
+            is_online: true,
+            live_selfie_url: selfieUrl.trim(),
+            device_fingerprint_id: getPartnerDeviceId(),
+            lat: partner.lat,
+            lng: partner.lng,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast({
+            title: t.appName,
+            body: data.error || "Live selfie verification failed",
+            type: "error",
+          });
+          return;
+        }
+        if (data.partner) setPartner(data.partner);
+        setLiveSelfieModalOpen(false);
+        showToast({
+          title: t.appName,
+          body: "Live Selfie Verified ✓ You are now Online!",
+          type: "info",
+        });
+      } finally {
+        setTogglingDuty(false);
+      }
+    },
+    [authFetch, partner, showToast, t.appName]
+  );
 
   const signOut = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
@@ -693,6 +754,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       migrationRequired,
       togglingDuty,
       toggleOnline,
+      liveSelfieModalOpen,
+      setLiveSelfieModalOpen,
+      submitLiveSelfieGoOnline,
       refreshPartner,
       authFetch,
       signOut,
@@ -728,6 +792,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       migrationRequired,
       togglingDuty,
       toggleOnline,
+      liveSelfieModalOpen,
+      submitLiveSelfieGoOnline,
       refreshPartner,
       authFetch,
       signOut,

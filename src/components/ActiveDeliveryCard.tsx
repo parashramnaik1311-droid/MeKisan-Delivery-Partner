@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
+  AlertTriangle,
   Banknote,
   CheckCircle2,
   KeyRound,
@@ -21,6 +22,7 @@ import {
 import { useApp } from "./AppProvider";
 import { BuyerQrPaymentCard } from "./BuyerQrPaymentCard";
 import { DirectionRouteMap } from "./DirectionRouteMap";
+import { KycDocUpload } from "./KycDocUpload";
 import { buildGoogleMapsDirectionsUrl, buildWhatsAppUrl } from "@/lib/geo";
 import { COMPANY_PAYEE_NAME, COMPANY_UPI_ID } from "@/lib/company";
 import type { DeliveryOrder, OrderItem, OrderTrackingEvent } from "@/lib/types";
@@ -33,12 +35,13 @@ function formatItemLabel(item: OrderItem): string {
 }
 
 const PARTNER_CANCEL_REASONS = [
-  "ग्राहकाने ऑर्डर घेण्यास नकार दिला (Customer refused)",
-  "ग्राहकाचा फोन लागत नाही / बंद आहे",
-  "ग्राहकाचा पत्ता चुकीचा / सापडत नाही",
-  "ग्राहकाने रोख (Cash) किंवा QR पेमेंट करण्यास नकार दिला",
-  "वाहन बिघाड / वैयक्तिक अडचण",
-  "इतर कारण (खाली लिहा)",
+  { code: "CUSTOMER_REFUSED", label: "ग्राहकाने ऑर्डर घेण्यास नकार दिला (Customer refused)" },
+  { code: "CUSTOMER_UNREACHABLE", label: "ग्राहकाचा फोन लागत नाही / बंद आहे" },
+  { code: "INVALID_ADDRESS", label: "ग्राहकाचा पत्ता चुकीचा / सापडत नाही" },
+  { code: "PAYMENT_REFUSED", label: "ग्राहकाने रोख (Cash) किंवा QR पेमेंट करण्यास नकार दिला" },
+  { code: "SHOP_CLOSED", label: "कृषी दुकान बंद आहे (Shop closed)" },
+  { code: "VEHICLE_BREAKDOWN", label: "वाहन बिघाड / वैयक्तिक अडचण (Penalty Warning लागू शकते)" },
+  { code: "OTHER", label: "इतर कारण (खाली लिहा — Penalty लागू शकते)" },
 ];
 
 export function ActiveDeliveryCard({
@@ -50,6 +53,14 @@ export function ActiveDeliveryCard({
 }) {
   const { t, authFetch, showToast } = useApp();
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [pickupOtpInput, setPickupOtpInput] = useState("");
+  const [pickupOtpError, setPickupOtpError] = useState<string | null>(null);
+  const [pickupPhotoUrl, setPickupPhotoUrl] = useState<string | null>(
+    order.pickup_photo_url ?? null
+  );
+  const [dropPhotoUrl, setDropPhotoUrl] = useState<string | null>(
+    order.drop_photo_url ?? null
+  );
   const [otpInput, setOtpInput] = useState("");
   const [otpError, setOtpError] = useState<string | null>(null);
   const [localOtpVerified, setLocalOtpVerified] = useState(Boolean(order.otp_verified));
@@ -59,7 +70,7 @@ export function ActiveDeliveryCard({
   const [localPaid, setLocalPaid] = useState(Boolean(order.payment_collected));
   const [showQrModal, setShowQrModal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
-  const [cancelChoice, setCancelChoice] = useState(PARTNER_CANCEL_REASONS[0]);
+  const [cancelChoice, setCancelChoice] = useState(PARTNER_CANCEL_REASONS[0].code);
   const [cancelCustom, setCancelCustom] = useState("");
   const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [liveCoords, setLiveCoords] = useState<{
@@ -203,10 +214,14 @@ export function ActiveDeliveryCard({
       orderCode?: string;
       paymentMethod?: "upi_qr" | "cash";
       cancelReason?: string;
+      validReasonCode?: string;
+      pickupPhotoUrl?: string | null;
+      dropPhotoUrl?: string | null;
     }
   ): Promise<boolean> => {
     setBusyAction(action);
     setOtpError(null);
+    setPickupOtpError(null);
     setQrError(null);
     setCancelErr(null);
     try {
@@ -218,6 +233,9 @@ export function ActiveDeliveryCard({
           otp: extra?.otp,
           orderCode: extra?.orderCode,
           cancelReason: extra?.cancelReason,
+          validReasonCode: extra?.validReasonCode,
+          pickupPhotoUrl: extra?.pickupPhotoUrl ?? undefined,
+          dropPhotoUrl: extra?.dropPhotoUrl ?? undefined,
           lat: liveCoords?.lat,
           lng: liveCoords?.lng,
           paymentMethod: extra?.paymentMethod ?? "upi_qr",
@@ -227,6 +245,8 @@ export function ActiveDeliveryCard({
       if (!res.ok) {
         if (data.code === "INVALID_OTP") {
           setOtpError(data.error || t.invalidOtp);
+        } else if (data.code === "INVALID_PICKUP_OTP" || data.code === "PICKUP_PHOTO_REQUIRED") {
+          setPickupOtpError(data.error || "Pickup OTP & Photo Proof required");
         } else if (data.code === "ORDER_ID_MISMATCH") {
           setQrError(data.error || "Order ID mismatch");
         } else if (data.code === "REASON_REQUIRED") {
@@ -324,13 +344,17 @@ export function ActiveDeliveryCard({
 
   const handleConfirmPartnerCancel = async (e: React.FormEvent) => {
     e.preventDefault();
-    const isOther = cancelChoice === PARTNER_CANCEL_REASONS[PARTNER_CANCEL_REASONS.length - 1];
-    const reason = (isOther ? cancelCustom : cancelChoice).trim();
+    const chosen = PARTNER_CANCEL_REASONS.find((r) => r.code === cancelChoice);
+    const isOther = cancelChoice === "OTHER";
+    const reason = (isOther ? cancelCustom : chosen?.label || cancelChoice).trim();
     if (reason.length < 3) {
       setCancelErr("कृपया ऑर्डर रद्द करण्याचे स्पष्ट कारण लिहा.");
       return;
     }
-    const ok = await runAction("cancel", { cancelReason: reason });
+    const ok = await runAction("cancel", {
+      cancelReason: reason,
+      validReasonCode: cancelChoice,
+    });
     if (ok) {
       setShowCancelModal(false);
     }
@@ -447,6 +471,20 @@ export function ActiveDeliveryCard({
       </div>
 
       <div className="p-4 space-y-4">
+        {/* GPS Proximity Anti-Fraud Payout Hold Warning */}
+        {(order.fraud_flagged || order.payout_hold) && (
+          <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-900 dark:text-rose-200">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold">GPS Proximity Alert — Payout Held for Admin Review</p>
+              <p className="text-[11px] opacity-90 mt-0.5">
+                {order.fraud_reason ||
+                  "Pickup & drop coordinates are within 50m across multiple deliveries. Payout will be released after Admin verification."}
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Direction-Wise Map */}
         <DirectionRouteMap order={order} compact />
 
@@ -574,19 +612,64 @@ export function ActiveDeliveryCard({
           </div>
 
           {!isPickedUp && (
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => runAction("pickup")}
-              className="w-full mt-3 py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
-            >
-              {busyAction === "pickup" ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <PackageCheck className="w-4 h-4 text-[#FDD835]" />
+            <div className="mt-3 pt-3 border-t border-emerald-200/60 dark:border-emerald-800/60 space-y-2.5">
+              {order.pickup_otp && (
+                <div>
+                  <label className="block text-[11px] font-extrabold text-emerald-900 dark:text-[#FDD835] mb-1">
+                    Seller Pickup 4-Digit OTP (Mandatory)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Ask Agro Shop for 4-digit Pickup OTP"
+                    value={pickupOtpInput}
+                    onChange={(e) => {
+                      setPickupOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      setPickupOtpError(null);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-[#102016] text-xs font-mono tracking-widest font-bold"
+                  />
+                </div>
               )}
-              <span>{t.markPickedUp}</span>
-            </button>
+
+              <KycDocUpload
+                kind="pickup_proof"
+                label="Mandatory Parcel Pickup Photo Proof"
+                value={pickupPhotoUrl}
+                onChange={(url) => {
+                  setPickupPhotoUrl(url);
+                  setPickupOtpError(null);
+                }}
+              />
+
+              {pickupOtpError && (
+                <p className="text-[11px] text-rose-600 font-bold">{pickupOtpError}</p>
+              )}
+
+              <button
+                type="button"
+                disabled={
+                  busyAction !== null ||
+                  !pickupPhotoUrl ||
+                  Boolean(order.pickup_otp && pickupOtpInput.length < 4)
+                }
+                onClick={() =>
+                  runAction("pickup", {
+                    otp: pickupOtpInput,
+                    pickupPhotoUrl,
+                  })
+                }
+                className="w-full py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-md disabled:opacity-50"
+              >
+                {busyAction === "pickup" ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <PackageCheck className="w-4 h-4 text-[#FDD835]" />
+                )}
+                <span>{t.markPickedUp}</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -847,8 +930,8 @@ export function ActiveDeliveryCard({
                       )}
                     </div>
                   ) : (
-                    /* Step B3: Final Mark Delivered ONLY after OTP + Payment Collected (Prepaid, Cash Received, or QR) */
-                    <div className="space-y-2">
+                    /* Step B3: Final Mark Delivered ONLY after OTP + Payment + Drop-Off Photo Proof */
+                    <div className="space-y-2.5">
                       <div className="rounded-xl bg-emerald-100 dark:bg-emerald-950/60 px-3 py-2 text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center justify-between">
                         <span>
                           OTP Verified ✓ •{" "}
@@ -858,11 +941,19 @@ export function ActiveDeliveryCard({
                         </span>
                         <span>₹{order.total_amount ?? 0}</span>
                       </div>
+
+                      <KycDocUpload
+                        kind="drop_proof"
+                        label="Mandatory Delivery Drop-off Photo Proof"
+                        value={dropPhotoUrl}
+                        onChange={setDropPhotoUrl}
+                      />
+
                       <button
                         type="button"
-                        disabled={busyAction !== null}
-                        onClick={() => runAction("deliver")}
-                        className="w-full py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg disabled:opacity-60"
+                        disabled={busyAction !== null || !dropPhotoUrl}
+                        onClick={() => runAction("deliver", { dropPhotoUrl })}
+                        className="w-full py-3 rounded-2xl mk-gradient text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
                       >
                         {busyAction === "deliver" ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -883,7 +974,7 @@ export function ActiveDeliveryCard({
             type="button"
             disabled={busyAction !== null}
             onClick={() => {
-              setCancelChoice(PARTNER_CANCEL_REASONS[0]);
+              setCancelChoice(PARTNER_CANCEL_REASONS[0].code);
               setCancelCustom("");
               setCancelErr(null);
               setShowCancelModal(true);
@@ -916,14 +1007,14 @@ export function ActiveDeliveryCard({
               </button>
             </div>
             <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-300">
-              लोकेशनवर गेल्यानंतर ग्राहक ऑर्डर घेत नसल्यास कारण निवडणे अनिवार्य आहे:
+              लोकेशनवर गेल्यानंतर ग्राहक ऑर्डर घेत नसल्यास कारण निवडणे अनिवार्य आहे (अवैध कारणामुळे पेनल्टी चेतावणी लागू होऊ शकते):
             </p>
-            <div className="space-y-2 text-xs">
+            <div className="space-y-2 text-xs max-h-60 overflow-y-auto">
               {PARTNER_CANCEL_REASONS.map((reason) => (
                 <label
-                  key={reason}
+                  key={reason.code}
                   className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 font-bold ${
-                    cancelChoice === reason
+                    cancelChoice === reason.code
                       ? "border-rose-500 bg-rose-50 text-rose-900 dark:bg-rose-950/30 dark:text-rose-200"
                       : "border-slate-200 dark:border-emerald-900/50 bg-slate-50 dark:bg-[#0a160f]"
                   }`}
@@ -931,17 +1022,17 @@ export function ActiveDeliveryCard({
                   <input
                     type="radio"
                     name="partner_cancel_reason"
-                    checked={cancelChoice === reason}
+                    checked={cancelChoice === reason.code}
                     onChange={() => {
-                      setCancelChoice(reason);
+                      setCancelChoice(reason.code);
                       setCancelErr(null);
                     }}
                     className="accent-rose-600"
                   />
-                  <span>{reason}</span>
+                  <span>{reason.label}</span>
                 </label>
               ))}
-              {cancelChoice === PARTNER_CANCEL_REASONS[PARTNER_CANCEL_REASONS.length - 1] && (
+              {cancelChoice === "OTHER" && (
                 <textarea
                   rows={2}
                   value={cancelCustom}

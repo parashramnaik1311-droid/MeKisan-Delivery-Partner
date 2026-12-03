@@ -52,46 +52,46 @@ export function LegalContent() {
             {isMr ? (
               <ul className="list-disc pl-4 space-y-2">
                 <li>
-                  MeKisan Delivery Partner म्हणून नोंदणी करण्यासाठी वैध आधार कार्ड, वाहन नोंदणी क्रमांक आणि सक्रिय बँक खाते आवश्यक आहे.
+                  MeKisan Delivery Partner म्हणून नोंदणी करण्यासाठी वैध आधार कार्ड, पॅन कार्ड (PAN), ड्रायव्हिंग लायसन्स (DL), वाहन RC, इन्शुरन्स आणि लाइव्ह सेल्फी अ‍ॅडमिनकडून VERIFIED होणे आवश्यक आहे.
                 </li>
                 <li>
-                  स्वीकारलेल्या प्रत्येक ऑर्डरसाठी कृषी दुकानातून माल ताब्यात घेऊन शेतकऱ्यापर्यंत सुरक्षित व वेळेवर पोहोचवणे बंधनकारक आहे.
+                  खाते शेअरिंग (Proxy Riding) टाळण्यासाठी प्राथमिक डिव्हाइस लॉक आणि Online होण्यापूर्वी व दर ५ डिलिव्हरीनंतर लाइव्ह सेल्फी तपासणी बंधनकारक आहे.
                 </li>
                 <li>
-                  पूर्ण झालेल्या डिलिव्हरीचे शुल्क तुमच्या ॲप वॉलेटमध्ये जमा होते आणि तुम्ही कधीही तुमच्या लिंक केलेल्या बँक खात्यात ट्रान्सफर करू शकता.
+                  स्वीकारलेल्या प्रत्येक ऑर्डरसाठी दुकानातून Pickup करताना व शेतकऱ्याला Drop-off करताना पार्सल फोटो पुरावा आणि 4-अंकी OTP पडताळणी अनिवार्य आहे.
                 </li>
                 <li>
-                  खरेदीदाराकडून QR किंवा रोख स्वरूपात घेतलेले ऑर्डर पेमेंट वेळेवर दुकानाशी/प्रणालीशी सेटल करणे आवश्यक आहे.
+                  COD कॅश मर्यादा (₹२,५००) ओलांडल्यास नवीन COD ऑर्डर्स थांबतील; UPI / बँकेद्वारे रक्कम भरल्यावर ऑर्डर्स पुन्हा सुरू होतील.
                 </li>
               </ul>
             ) : isHi ? (
               <ul className="list-disc pl-4 space-y-2">
                 <li>
-                  MeKisan Delivery Partner के रूप में पंजीकरण के लिए वैध आधार कार्ड, वाहन नंबर और सक्रिय बैंक खाता अनिवार्य है।
+                  MeKisan Delivery Partner के रूप में पंजीकरण के लिए वैध आधार, PAN, ड्राइविंग लाइसेंस, वाहन RC, इंश्योरेंस और सेल्फी एडमिन से VERIFIED होना अनिवार्य है।
                 </li>
                 <li>
-                  स्वीकार किए गए प्रत्येक ऑर्डर को कृषि दुकान से प्राप्त कर किसान तक सुरक्षित व समय पर पहुंचाना आवश्यक है।
+                  खाता शेयरिंग रोकने के लिए प्राइमरी डिवाइस लॉक और Online जाने से पहले व हर 5 डिलीवरी के बाद लाइव सेल्फी जांच अनिवार्य है।
                 </li>
                 <li>
-                  पूर्ण डिलीवरी का शुल्क आपके ऐप वॉलेट में जुड़ता है जिसे आप अपने बैंक खाते में ट्रांसफर कर सकते हैं।
+                  दुकान से Pickup और किसान को Drop-off करते समय पार्सल फोटो और 4-अंकीय OTP सत्यापन अनिवार्य है।
                 </li>
                 <li>
-                  ग्राहक से QR या नकद द्वारा ली गई ऑर्डर राशि का समय पर निपटान करना अनिवार्य है।
+                  COD कैश लिमिट (₹2,500) पूरी होने पर नए COD ऑर्डर रुक जाएंगे; UPI/बैंक द्वारा निपटान करने पर फिर से शुरू होंगे।
                 </li>
               </ul>
             ) : (
               <ul className="list-disc pl-4 space-y-2">
                 <li>
-                  Delivery partners must provide authentic Aadhaar KYC, valid vehicle details, and an active bank account for payouts.
+                  Delivery partners must upload Aadhaar (Front & Back), PAN Card, Driving License, Vehicle RC, Insurance, and Live Selfie and be VERIFIED by Admin before going Online.
                 </li>
                 <li>
-                  Accepted agro-input orders must be picked up from the assigned MeKisan agro shop and delivered safely to the farmer.
+                  Sessions are locked to one primary device ID with mandatory live selfie checks before going Online and after every 5 completed deliveries.
                 </li>
                 <li>
-                  Completed delivery fees are credited to your in-app wallet and can be withdrawn directly to your linked bank account.
+                  Mandatory parcel photo proof and 4-digit OTP verification are required at both Pickup (Seller) and Drop-off (Buyer).
                 </li>
                 <li>
-                  Any buyer payment collected via UPI QR or cash must be settled accurately against the corresponding order code.
+                  Pending COD float cash above ₹2,500 automatically pauses new COD assignments until settled via UPI or bank transfer.
                 </li>
               </ul>
             )}
@@ -163,7 +163,7 @@ export function LegalContent() {
                 <li>दुकानदार व शेतकऱ्यांशी नेहमी नम्र व सन्मानपूर्वक वागा.</li>
                 <li>डिलिव्हरी देताना OTP किंवा QR पेमेंट तपासूनच ऑर्डर पूर्ण (Delivered) करा.</li>
                 <li>दुचाकी चालवताना हेल्मेट आणि वाहतूक नियमांचे पालन करा.</li>
-                <li>खोटी माहिती, फसवणूक किंवा पेमेंटमध्ये तफावत आढळल्यास खाते बंद केले जाईल.</li>
+                <li>खोटी माहिती, स्वतःच्याच दुकानाची ऑर्डर (Self-Order Collusion), ५० मीटरच्या आतील वारंवार बनावट डिलिव्हरी किंवा अवैध रद्दीकरण केल्यास पेआउट होल्ड आणि दंड लागू केला जाईल.</li>
               </ul>
             ) : isHi ? (
               <ul className="list-disc pl-4 space-y-2">
@@ -171,15 +171,15 @@ export function LegalContent() {
                 <li>दुकानदार और किसानों के साथ हमेशा विनम्र व्यवहार करें।</li>
                 <li>डिलीवरी पूरा करने से पहले OTP या QR भुगतान अवश्य सत्यापित करें।</li>
                 <li>वाहन चलाते समय हेलमेट और यातायात नियमों का पालन करें।</li>
-                <li>गलत KYC या भुगतान में गड़बड़ी पाए जाने पर पार्टनर खाता निलंबित किया जा सकता है।</li>
+                <li>स्वयं की दुकान के ऑर्डर लेना, 50m GPS फ़ेक ऑर्डर या बिना वैध कारण ऑर्डर रद्द करने पर पेआउट होल्ड व पेनल्टी लागू होगी।</li>
               </ul>
             ) : (
               <ul className="list-disc pl-4 space-y-2">
                 <li>Never open, tamper with, or substitute sealed seeds, fertilizers, or agro-chemicals.</li>
                 <li>Maintain respectful, farmer-first conduct with both agro shop owners and farmers.</li>
-                <li>Verify delivery OTP or buyer QR payment before marking an order as Delivered.</li>
+                <li>Verify pickup/delivery OTPs, parcel photo proofs, and buyer payments before marking Delivered.</li>
                 <li>Always wear a helmet/seatbelt and follow local traffic safety laws.</li>
-                <li>Fraudulent KYC documents or payment misappropriation will result in permanent suspension.</li>
+                <li>Same-user collusion (matching phone/email/bank/UPI/device), repeated 50m GPS proximity orders, or invalid post-accept cancellations trigger payout holds, penalties, and account suspension.</li>
               </ul>
             )}
           </>

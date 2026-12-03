@@ -16,7 +16,9 @@ import {
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { KycDocUpload } from "./KycDocUpload";
+import { PartnerPolicyModal } from "./PartnerPolicyModal";
 import { SERVICE_DISTRICTS, findNearestDistrict } from "@/lib/geo";
+import { getPartnerDeviceId } from "@/lib/deviceFingerprint";
 import type { VehicleType } from "@/lib/types";
 
 const VEHICLE_TYPES: { id: VehicleType; icon: typeof Bike }[] = [
@@ -33,7 +35,7 @@ const STATES: Array<"Maharashtra" | "Goa" | "Karnataka"> = [
 ];
 
 export function OnboardingForm() {
-  const { user, t, authFetch, setPartner } = useApp();
+  const { user, lang, t, authFetch, setPartner } = useApp();
 
   const initialName =
     (user?.user_metadata?.full_name as string | undefined) ||
@@ -56,7 +58,12 @@ export function OnboardingForm() {
   // KYC Uploads
   const [aadhaarFrontUrl, setAadhaarFrontUrl] = useState<string | null>(null);
   const [aadhaarBackUrl, setAadhaarBackUrl] = useState<string | null>(null);
+  const [panUrl, setPanUrl] = useState<string | null>(null);
+  const [dlUrl, setDlUrl] = useState<string | null>(null);
+  const [rcUrl, setRcUrl] = useState<string | null>(null);
+  const [insuranceUrl, setInsuranceUrl] = useState<string | null>(null);
   const [selfieUrl, setSelfieUrl] = useState<string | null>(null);
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
 
   // Bank Details (Encrypted in DB, No UPI ID)
   const [bankAccountHolder, setBankAccountHolder] = useState(initialName);
@@ -120,8 +127,18 @@ export function OnboardingForm() {
       return;
     }
 
-    if (!aadhaarFrontUrl || !aadhaarBackUrl || !selfieUrl) {
-      setError(t.kycRequiredError);
+    if (
+      !aadhaarFrontUrl ||
+      !aadhaarBackUrl ||
+      !panUrl ||
+      !dlUrl ||
+      !rcUrl ||
+      !insuranceUrl ||
+      !selfieUrl
+    ) {
+      setError(
+        "Please upload all mandatory KYC documents: Aadhaar (Front/Back), PAN Card, Driving License, Vehicle RC, Insurance & Live Selfie."
+      );
       return;
     }
 
@@ -146,7 +163,12 @@ export function OnboardingForm() {
           lng: coords?.lng ?? districtCentroid?.lng ?? null,
           aadhaar_front_url: aadhaarFrontUrl,
           aadhaar_back_url: aadhaarBackUrl,
+          pan_url: panUrl,
+          dl_url: dlUrl,
+          rc_url: rcUrl,
+          insurance_url: insuranceUrl,
           selfie_url: selfieUrl,
+          device_fingerprint_id: getPartnerDeviceId(),
           bank_account_holder: bankAccountHolder.trim() || fullName.trim(),
           bank_account_number: bankAccountNumber.replace(/\s+/g, ""),
           bank_ifsc: bankIfsc.trim().toUpperCase(),
@@ -356,12 +378,15 @@ export function OnboardingForm() {
             </div>
           </div>
 
-          {/* KYC Uploads: Aadhaar Front, Back & Selfie */}
+          {/* KYC Uploads: Aadhaar, PAN, DL, RC, Insurance & Live Selfie */}
           <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-3">
             <h2 className="text-xs font-extrabold uppercase tracking-wide text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4" />
               <span>{t.kycSectionTitle}</span>
             </h2>
+            <p className="text-[11px] font-medium text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-2">
+              Go Online unlocks after Admin verifies all documents (Aadhaar, PAN, Driving License, Vehicle RC, Insurance & Selfie).
+            </p>
 
             <div className="grid grid-cols-2 gap-2.5">
               <KycDocUpload
@@ -375,6 +400,30 @@ export function OnboardingForm() {
                 label={t.aadhaarBack}
                 value={aadhaarBackUrl}
                 onChange={setAadhaarBackUrl}
+              />
+              <KycDocUpload
+                kind="pan_card"
+                label="PAN Card"
+                value={panUrl}
+                onChange={setPanUrl}
+              />
+              <KycDocUpload
+                kind="driving_license"
+                label="Driving License (DL)"
+                value={dlUrl}
+                onChange={setDlUrl}
+              />
+              <KycDocUpload
+                kind="vehicle_rc"
+                label="Vehicle RC Book"
+                value={rcUrl}
+                onChange={setRcUrl}
+              />
+              <KycDocUpload
+                kind="insurance"
+                label="Vehicle Insurance"
+                value={insuranceUrl}
+                onChange={setInsuranceUrl}
               />
             </div>
 
@@ -464,18 +513,30 @@ export function OnboardingForm() {
                 {t.acceptTermsLabel}
               </span>
             </label>
-            <div className="flex flex-wrap gap-3 pl-6 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+            <div className="flex flex-wrap items-center gap-3 pl-6 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+              <button
+                type="button"
+                onClick={() => setPolicyModalOpen(true)}
+                className="underline text-emerald-800 dark:text-[#FDD835] font-extrabold"
+              >
+                Partner KYC & Anti-Fraud Policy (EN / मराठी)
+              </button>
               <Link href="/legal" target="_blank" className="underline">
                 {t.termsTitle}
-              </Link>
-              <Link href="/legal" target="_blank" className="underline">
-                {t.privacyTitle}
               </Link>
               <Link href="/legal" target="_blank" className="underline">
                 {t.rulesTitle}
               </Link>
             </div>
           </div>
+
+          <PartnerPolicyModal
+            open={policyModalOpen}
+            initialLang={lang}
+            requireAcceptButton
+            onAccept={() => setAcceptedTerms(true)}
+            onClose={() => setPolicyModalOpen(false)}
+          />
 
           <button
             type="submit"

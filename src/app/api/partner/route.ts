@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { encryptBankValue, sanitizePartnerForClient } from "@/lib/crypto";
-import type { VehicleType } from "@/lib/types";
+import { hashBankAccountNumber } from "@/lib/antiFraud";
+import type { DeliveryPartner, VehicleType } from "@/lib/types";
 
 const VALID_VEHICLES: VehicleType[] = ["bike", "scooter", "pickup", "tempo"];
 
@@ -47,6 +48,56 @@ function pickBase005Columns(obj: Record<string, unknown>): Record<string, unknow
     if (BASE_005_KEYS.has(k)) out[k] = v;
   }
   return out;
+}
+
+const PARTNER_014_KEYS = new Set([
+  "email",
+  "pan_url",
+  "dl_url",
+  "rc_url",
+  "insurance_url",
+  "primary_device_id",
+  "device_fingerprint_id",
+  "last_selfie_verified_at",
+  "deliveries_since_selfie",
+  "bank_account_hash",
+  "pending_cod_cash",
+  "cancel_count",
+  "penalty_warnings",
+]);
+
+function strip014Columns(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!PARTNER_014_KEYS.has(k)) out[k] = v;
+  }
+  return out;
+}
+
+async function syncSecurityProfileBestEffort(
+  supabase: ReturnType<typeof getSupabaseAdminClient>,
+  params: {
+    userId: string;
+    phone?: string | null;
+    email?: string | null;
+    deviceFingerprintId?: string | null;
+    bankAccountHash?: string | null;
+  }
+) {
+  try {
+    await supabase.from("user_security_profiles").upsert(
+      {
+        user_id: params.userId,
+        role: "partner",
+        ...(params.phone ? { phone_number: params.phone } : {}),
+        ...(params.email ? { email: params.email.toLowerCase() } : {}),
+        ...(params.deviceFingerprintId ? { device_fingerprint_id: params.deviceFingerprintId } : {}),
+        ...(params.bankAccountHash ? { bank_account_hash: params.bankAccountHash } : {}),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" }
+    );
+  } catch {}
 }
 
 export async function GET(request: Request) {
@@ -123,6 +174,18 @@ export async function POST(request: Request) {
     typeof body.selfie_url === "string" && body.selfie_url.trim()
       ? body.selfie_url.trim()
       : null;
+  const panUrl =
+    typeof body.pan_url === "string" && body.pan_url.trim() ? body.pan_url.trim() : null;
+  const dlUrl =
+    typeof body.dl_url === "string" && body.dl_url.trim() ? body.dl_url.trim() : null;
+  const rcUrl =
+    typeof body.rc_url === "string" && body.rc_url.trim() ? body.rc_url.trim() : null;
+  const insuranceUrl =
+    typeof body.insurance_url === "string" && body.insurance_url.trim()
+      ? body.insurance_url.trim()
+      : null;
+  const deviceFingerprintId =
+    String(body.device_fingerprint_id || request.headers.get("x-device-id") || "").trim() || null;
 
   const bankAccountHolder =
     typeof body.bank_account_holder === "string" ? body.bank_account_holder.trim() : null;
@@ -158,9 +221,12 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (!aadhaarFrontUrl || !aadhaarBackUrl || !selfieUrl) {
+  if (!aadhaarFrontUrl || !aadhaarBackUrl || !selfieUrl || !panUrl || !dlUrl || !rcUrl || !insuranceUrl) {
     return NextResponse.json(
-      { error: "Aadhaar front, Aadhaar back, and selfie photo are required" },
+      {
+        error:
+          "All KYC documents (Aadhaar Front & Back, PAN Card, Driving License, Vehicle RC, Insurance & Live Selfie) are required.",
+      },
       { status: 400 }
     );
   }
@@ -178,10 +244,12 @@ export async function POST(request: Request) {
       : ((user.user_metadata?.avatar_url as string | undefined) ?? null));
 
   const nowIso = new Date().toISOString();
+  const bankHash = hashBankAccountNumber(bankAccountNumber);
   const payload: Record<string, unknown> = {
     user_id: user.id,
     full_name: fullName,
     phone,
+    email: user.email ?? null,
     vehicle_type: vehicleType,
     vehicle_number: vehicleNumber,
     village,
@@ -193,15 +261,25 @@ export async function POST(request: Request) {
     aadhaar_front_url: aadhaarFrontUrl,
     aadhaar_back_url: aadhaarBackUrl,
     selfie_url: selfieUrl,
+    pan_url: panUrl,
+    dl_url: dlUrl,
+    rc_url: rcUrl,
+    insurance_url: insuranceUrl,
+    primary_device_id: deviceFingerprintId,
+    device_fingerprint_id: deviceFingerprintId,
+    last_selfie_verified_at: selfieUrl ? nowIso : null,
+    deliveries_since_selfie: 0,
+    cod_cash_limit: 2500,
     kyc_status: "submitted",
     bank_account_holder: encryptBankValue(bankAccountHolder),
     bank_account_number: encryptBankValue(bankAccountNumber),
+    bank_account_hash: bankHash,
     bank_ifsc: encryptBankValue(bankIfsc),
     bank_name: encryptBankValue(bankName),
     upi_id: null,
     accepted_terms: true,
     accepted_terms_at: nowIso,
-    verified: true,
+    verified: false,
     updated_at: nowIso,
   };
 
@@ -215,14 +293,35 @@ export async function POST(request: Request) {
   let schemaWarning = false;
   if (error && isMissingColumnError(error.message, error.code) && !isMissingSchemaError(error.message)) {
     schemaWarning = true;
-    const basePayload = pickBase005Columns(payload);
-    const retry = await supabase
+    const pre014Payload = strip014Columns(payload);
+    const retry014 = await supabase
       .from("delivery_partners")
-      .upsert(basePayload, { onConflict: "user_id" })
+      .upsert(pre014Payload, { onConflict: "user_id" })
       .select("*")
       .single();
-    partner = retry.data;
-    error = retry.error;
+    partner = retry014.data;
+    error = retry014.error;
+
+    if (error && isMissingColumnError(error.message, error.code) && !isMissingSchemaError(error.message)) {
+      const basePayload = pickBase005Columns(payload);
+      const retry = await supabase
+        .from("delivery_partners")
+        .upsert(basePayload, { onConflict: "user_id" })
+        .select("*")
+        .single();
+      partner = retry.data;
+      error = retry.error;
+    }
+  }
+
+  if (partner) {
+    await syncSecurityProfileBestEffort(supabase, {
+      userId: user.id,
+      phone,
+      email: user.email,
+      deviceFingerprintId,
+      bankAccountHash: bankHash,
+    });
   }
 
   if (error) {
@@ -254,8 +353,26 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
+  const supabase = getSupabaseAdminClient();
+  const { data: existingRow, error: fetchExistingErr } = await supabase
+    .from("delivery_partners")
+    .select("*")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (fetchExistingErr) {
+    return NextResponse.json({ error: fetchExistingErr.message }, { status: 500 });
+  }
+  if (!existingRow) {
+    return NextResponse.json({ error: "Partner profile not found" }, { status: 404 });
+  }
+  const existingPartner = existingRow as DeliveryPartner;
+  const nowIso = new Date().toISOString();
+  const reqDeviceId = String(body.device_fingerprint_id || request.headers.get("x-device-id") || "").trim();
+
   const updates: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
+    updated_at: nowIso,
+    ...(user.email && !existingPartner.email ? { email: user.email } : {}),
   };
 
   if (typeof body.full_name === "string") {
@@ -311,26 +428,128 @@ export async function PATCH(request: Request) {
     updates.gps_updated_at = updates.updated_at;
   }
 
+  const liveSelfieUrl =
+    typeof body.live_selfie_url === "string" && body.live_selfie_url.trim()
+      ? body.live_selfie_url.trim()
+      : null;
+
+  if (liveSelfieUrl) {
+    updates.selfie_url = liveSelfieUrl;
+    updates.profile_photo = liveSelfieUrl;
+    updates.last_selfie_verified_at = nowIso;
+    updates.deliveries_since_selfie = 0;
+  }
+
   if (typeof body.is_online === "boolean") {
+    if (body.is_online) {
+      // 1. Mandatory KYC & Admin Approval Gate
+      const isKycVerified =
+        String(existingPartner.kyc_status || "").toLowerCase() === "verified" &&
+        existingPartner.verified !== false;
+      if (!isKycVerified) {
+        return NextResponse.json(
+          {
+            error:
+              "Cannot go Online until KYC (Aadhaar, PAN, Driving License, RC, Insurance & Selfie) is VERIFIED by Admin.",
+            code: "KYC_NOT_VERIFIED",
+          },
+          { status: 403 }
+        );
+      }
+
+      // 2. Anti-Proxy Single Device Lock
+      if (existingPartner.primary_device_id && reqDeviceId && existingPartner.primary_device_id !== reqDeviceId) {
+        try {
+          await supabase.from("admin_fraud_alerts").insert({
+            alert_type: "DEVICE_MISMATCH",
+            severity: "high",
+            rider_id: existingPartner.id,
+            matched_identifiers: [`device:${reqDeviceId}`],
+            details: `Rider ${existingPartner.full_name} attempted Go Online from secondary/proxy device (${reqDeviceId}) instead of bound device (${existingPartner.primary_device_id}).`,
+          });
+        } catch {}
+        return NextResponse.json(
+          {
+            error:
+              "This partner account is locked to your primary registered device. Proxy access from another device is blocked.",
+            code: "DEVICE_LOCK_MISMATCH",
+          },
+          { status: 403 }
+        );
+      }
+
+      if (!existingPartner.primary_device_id && reqDeviceId) {
+        updates.primary_device_id = reqDeviceId;
+        updates.device_fingerprint_id = reqDeviceId;
+      }
+
+      // 3. Random / Pre-duty & Every-5-Deliveries Live Selfie Verification
+      const deliveriesSince = Number(existingPartner.deliveries_since_selfie ?? 0);
+      const lastSelfieMs = existingPartner.last_selfie_verified_at
+        ? new Date(existingPartner.last_selfie_verified_at).getTime()
+        : 0;
+      const staleSelfie = !lastSelfieMs || Date.now() - lastSelfieMs > 12 * 60 * 60 * 1000;
+      if (!liveSelfieUrl && (deliveriesSince >= 5 || staleSelfie)) {
+        return NextResponse.json(
+          {
+            error:
+              deliveriesSince >= 5
+                ? "5 deliveries completed! Quick live selfie verification required to continue Online."
+                : "Live selfie verification required before going Online (Anti-Proxy security check).",
+            code: "LIVE_SELFIE_REQUIRED",
+          },
+          { status: 403 }
+        );
+      }
+    }
     updates.is_online = body.is_online;
   }
 
   if (typeof body.aadhaar_front_url === "string" && body.aadhaar_front_url.trim()) {
     updates.aadhaar_front_url = body.aadhaar_front_url.trim();
     updates.kyc_status = "submitted";
+    updates.verified = false;
   }
 
   if (typeof body.aadhaar_back_url === "string" && body.aadhaar_back_url.trim()) {
     updates.aadhaar_back_url = body.aadhaar_back_url.trim();
     updates.kyc_status = "submitted";
+    updates.verified = false;
   }
 
   if (typeof body.selfie_url === "string" && body.selfie_url.trim()) {
     updates.selfie_url = body.selfie_url.trim();
     updates.profile_photo = body.selfie_url.trim();
+    updates.last_selfie_verified_at = nowIso;
     updates.kyc_status = "submitted";
+    updates.verified = false;
   }
 
+  if (typeof body.pan_url === "string" && body.pan_url.trim()) {
+    updates.pan_url = body.pan_url.trim();
+    updates.kyc_status = "submitted";
+    updates.verified = false;
+  }
+
+  if (typeof body.dl_url === "string" && body.dl_url.trim()) {
+    updates.dl_url = body.dl_url.trim();
+    updates.kyc_status = "submitted";
+    updates.verified = false;
+  }
+
+  if (typeof body.rc_url === "string" && body.rc_url.trim()) {
+    updates.rc_url = body.rc_url.trim();
+    updates.kyc_status = "submitted";
+    updates.verified = false;
+  }
+
+  if (typeof body.insurance_url === "string" && body.insurance_url.trim()) {
+    updates.insurance_url = body.insurance_url.trim();
+    updates.kyc_status = "submitted";
+    updates.verified = false;
+  }
+
+  let newBankHash: string | null = null;
   if (typeof body.bank_account_holder === "string") {
     updates.bank_account_holder = encryptBankValue(body.bank_account_holder);
   }
@@ -345,6 +564,8 @@ export async function PATCH(request: Request) {
         );
       }
       updates.bank_account_number = encryptBankValue(digitsOnly);
+      newBankHash = hashBankAccountNumber(digitsOnly);
+      updates.bank_account_hash = newBankHash;
     }
   }
   if (typeof body.bank_ifsc === "string") {
@@ -355,7 +576,6 @@ export async function PATCH(request: Request) {
   }
   updates.upi_id = null;
 
-  const supabase = getSupabaseAdminClient();
   let { data: partner, error } = await supabase
     .from("delivery_partners")
     .update(updates)
@@ -365,25 +585,47 @@ export async function PATCH(request: Request) {
 
   let schemaWarning = false;
   if (error && isMissingColumnError(error.message, error.code)) {
-    const baseUpdates = pickBase005Columns(updates);
-    if (Object.keys(baseUpdates).length <= 1 && (body.bank_account_holder || body.aadhaar_front_url)) {
-      return NextResponse.json(
-        {
-          error: "Please run supabase/migrations/007_zomato_dispatch.sql in Supabase SQL Editor to save bank & KYC fields.",
-          migrationRequired: true,
-        },
-        { status: 503 }
-      );
-    }
     schemaWarning = true;
-    const retry = await supabase
+    const pre014Updates = strip014Columns(updates);
+    const retry014 = await supabase
       .from("delivery_partners")
-      .update(baseUpdates)
+      .update(pre014Updates)
       .eq("user_id", user.id)
       .select("*")
       .maybeSingle();
-    partner = retry.data;
-    error = retry.error;
+    partner = retry014.data;
+    error = retry014.error;
+
+    if (error && isMissingColumnError(error.message, error.code)) {
+      const baseUpdates = pickBase005Columns(updates);
+      if (Object.keys(baseUpdates).length <= 1 && (body.bank_account_holder || body.aadhaar_front_url)) {
+        return NextResponse.json(
+          {
+            error: "Please run supabase/migrations/007_zomato_dispatch.sql in Supabase SQL Editor to save bank & KYC fields.",
+            migrationRequired: true,
+          },
+          { status: 503 }
+        );
+      }
+      const retry = await supabase
+        .from("delivery_partners")
+        .update(baseUpdates)
+        .eq("user_id", user.id)
+        .select("*")
+        .maybeSingle();
+      partner = retry.data;
+      error = retry.error;
+    }
+  }
+
+  if (partner) {
+    await syncSecurityProfileBestEffort(supabase, {
+      userId: user.id,
+      phone: typeof updates.phone === "string" ? updates.phone : existingPartner.phone,
+      email: user.email,
+      deviceFingerprintId: reqDeviceId || existingPartner.primary_device_id,
+      bankAccountHash: newBankHash,
+    });
   }
 
   if (error) {

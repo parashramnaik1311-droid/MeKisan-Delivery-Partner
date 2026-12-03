@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { haversineKm, haversineMeters } from "@/lib/geo";
 import { sanitizePartnerForClient } from "@/lib/crypto";
+import { validateRiderOrderAssignment } from "@/lib/antiFraud";
 import { COMPANY_UPI_ID } from "@/lib/company";
 import {
   calculateIncentiveSlabs,
@@ -284,9 +285,15 @@ async function assignConcentricDispatch(
     .eq("is_online", true)
     .eq("verified", true);
 
-  const onlineList = (onlinePartners ?? []) as DeliveryPartner[];
+  const onlineList = ((onlinePartners ?? []) as DeliveryPartner[]).filter(
+    (cp) => String(cp.kyc_status || "").toLowerCase() === "verified"
+  );
   const onlineById = new Map(onlineList.map((p) => [p.id, p]));
-  if (!onlineById.has(currentPartner.id) && currentPartner.is_online) {
+  if (
+    !onlineById.has(currentPartner.id) &&
+    currentPartner.is_online &&
+    String(currentPartner.kyc_status || "").toLowerCase() === "verified"
+  ) {
     onlineById.set(currentPartner.id, currentPartner);
     onlineList.push(currentPartner);
   }
@@ -618,10 +625,21 @@ export async function GET(request: Request) {
     false
   );
 
-  // Run Concentric Ring Dispatch ONLY if online AND COD cash is under limit
+  const isKycVerified =
+    String(p.kyc_status || "").toLowerCase() === "verified" && p.verified !== false;
+  const selfieRequired = (p.deliveries_since_selfie ?? 0) >= 5;
+
+  // When COD float limit is exceeded, pause new COD assignments (allow prepaid orders only)
+  const filteredAvailForCod = codWallet.isLimitExceeded
+    ? enrichedAvailableRaw.filter(
+        (o) => Boolean(o.payment_collected) && o.payment_method !== "cash" && o.payment_method !== "cod"
+      )
+    : enrichedAvailableRaw;
+
+  // Run Concentric Ring Dispatch ONLY if online, KYC verified, and selfie check passed
   const dispatchedOrders =
-    p.is_online && !codWallet.isLimitExceeded
-      ? await assignConcentricDispatch(supabase, enrichedAvailableRaw, p)
+    p.is_online && isKycVerified && !selfieRequired
+      ? await assignConcentricDispatch(supabase, filteredAvailForCod, p)
       : [];
 
   dispatchedOrders.sort((a, b) => {
@@ -644,6 +662,8 @@ export async function GET(request: Request) {
     historyOrders,
     todayStats,
     codWallet,
+    kycPendingApproval: !isKycVerified,
+    selfieRequired,
   });
 }
 
@@ -674,6 +694,10 @@ export async function PATCH(request: Request) {
     otp?: string;
     orderCode?: string;
     cancelReason?: string;
+    validReasonCode?: string;
+    pickupPhotoUrl?: string;
+    dropPhotoUrl?: string;
+    device_fingerprint_id?: string;
     lat?: number;
     lng?: number;
     paymentMethod?: "upi_qr" | "cash";
@@ -768,7 +792,42 @@ export async function PATCH(request: Request) {
       note: `Cancelled by partner (${p.full_name}): ${reason}`,
     });
 
-    return jsonNoStore({ ok: true, order: cancelled });
+    // Automated warning / penalty if cancelled after accepting without a valid operational reason
+    const VALID_NO_PENALTY_CODES = new Set([
+      "CUSTOMER_REFUSED",
+      "CUSTOMER_UNREACHABLE",
+      "INVALID_ADDRESS",
+      "SHOP_CLOSED",
+      "PAYMENT_REFUSED",
+    ]);
+    const reasonCode = String(body.validReasonCode || "").trim().toUpperCase();
+    let penaltyApplied = false;
+    if (!VALID_NO_PENALTY_CODES.has(reasonCode)) {
+      penaltyApplied = true;
+      const nextCancelCount = (p.cancel_count ?? 0) + 1;
+      const nextWarnings = (p.penalty_warnings ?? 0) + 1;
+      const fineAmount = (p.penalty_warnings ?? 0) >= 1 ? 50 : 0;
+      try {
+        await supabase
+          .from("delivery_partners")
+          .update({
+            cancel_count: nextCancelCount,
+            penalty_warnings: nextWarnings,
+          })
+          .eq("id", p.id);
+      } catch {}
+      try {
+        await supabase.from("partner_penalties").insert({
+          partner_id: p.id,
+          order_id: orderId,
+          reason,
+          penalty_amount: fineAmount,
+          warning_only: fineAmount === 0,
+        });
+      } catch {}
+    }
+
+    return jsonNoStore({ ok: true, order: cancelled, penaltyApplied });
   }
 
   if (action === "decline") {
@@ -807,25 +866,105 @@ export async function PATCH(request: Request) {
   }
 
   if (action === "accept") {
-    const codWalletCheck = await computeCodWalletState(supabase, p);
-    if (codWalletCheck.isLimitExceeded) {
+    const isKycVerified =
+      String(p.kyc_status || "").toLowerCase() === "verified" && p.verified !== false;
+    if (!isKycVerified) {
       return jsonNoStore(
         {
-          error: `COD Cash Limit reached (₹${codWalletCheck.payableToCompany} / ₹${codWalletCheck.codCashLimit}). Please settle COD cash online to receive new orders.`,
-          code: "COD_LIMIT_EXCEEDED",
-          codWallet: codWalletCheck,
+          error: "Your KYC must be VERIFIED by Admin before accepting orders.",
+          code: "KYC_NOT_VERIFIED",
         },
         { status: 403 }
       );
     }
 
-    const primaryClaim = {
+    const reqDeviceId = String(
+      body.device_fingerprint_id || request.headers.get("x-device-id") || ""
+    ).trim();
+    if (p.primary_device_id && reqDeviceId && p.primary_device_id !== reqDeviceId) {
+      try {
+        await supabase.from("admin_fraud_alerts").insert({
+          order_id: orderId,
+          alert_type: "DEVICE_MISMATCH",
+          severity: "high",
+          rider_id: p.id,
+          matched_identifiers: [`device:${reqDeviceId}`],
+          details: `Rider ${p.full_name} attempted to accept order from unregistered device (${reqDeviceId}).`,
+        });
+      } catch {}
+      return jsonNoStore(
+        {
+          error: "Account locked to your primary registered device. Proxy access blocked.",
+          code: "DEVICE_LOCK_MISMATCH",
+        },
+        { status: 403 }
+      );
+    }
+
+    if ((p.deliveries_since_selfie ?? 0) >= 5) {
+      return jsonNoStore(
+        {
+          error: "5 deliveries completed! Complete a quick live selfie check before accepting the next order.",
+          code: "LIVE_SELFIE_REQUIRED",
+        },
+        { status: 403 }
+      );
+    }
+
+    const codWalletCheck = await computeCodWalletState(supabase, p);
+    if (codWalletCheck.isLimitExceeded) {
+      const { data: ordPay } = await supabase
+        .from("orders")
+        .select("payment_collected, payment_method")
+        .eq("id", orderId)
+        .maybeSingle();
+      const isCodOrder =
+        !ordPay?.payment_collected ||
+        ordPay?.payment_method === "cash" ||
+        ordPay?.payment_method === "cod";
+      if (isCodOrder) {
+        return jsonNoStore(
+          {
+            error: `COD Cash Limit reached (₹${codWalletCheck.payableToCompany} / ₹${codWalletCheck.codCashLimit}). New COD orders paused — settle via UPI / Bank Transfer to unlock.`,
+            code: "COD_LIMIT_EXCEEDED",
+            codWallet: codWalletCheck,
+          },
+          { status: 403 }
+        );
+      }
+    }
+
+    // Critical Anti-Fraud & Same-User / Linked Identifier / GPS Proximity Validation
+    const fraudCheck = await validateRiderOrderAssignment(supabase, {
+      orderId,
+      partner: p,
+      requestDeviceId: reqDeviceId,
+    });
+    if (!fraudCheck.allowed) {
+      return jsonNoStore(
+        {
+          error: fraudCheck.reason || "Order assignment rejected by Anti-Fraud rules.",
+          code: fraudCheck.code || "ANTI_FRAUD_COLLUSION_BLOCKED",
+          matchedIdentifiers: fraudCheck.matchedIdentifiers,
+        },
+        { status: 403 }
+      );
+    }
+
+    const primaryClaim: Record<string, unknown> = {
       delivery_partner_id: p.id,
       delivery_status: "assigned",
       partner_lat: partnerLat,
       partner_lng: partnerLng,
       offered_partner_id: p.id,
       updated_at: nowIso,
+      ...(fraudCheck.fraudFlagged
+        ? {
+            fraud_flagged: true,
+            payout_hold: true,
+            fraud_reason: fraudCheck.fraudReason,
+          }
+        : {}),
     };
     const fallbackClaim = {
       delivery_partner_id: p.id,
@@ -896,20 +1035,67 @@ export async function PATCH(request: Request) {
   }
 
   if (action === "pickup") {
-    const { data: updated, error: updErr } = await supabase
+    const { data: existing, error: fetchErr } = await supabase
       .from("orders")
-      .update({
+      .select("*")
+      .eq("id", orderId)
+      .eq("delivery_partner_id", p.id)
+      .in("delivery_status", ["assigned", "ready_for_pickup"])
+      .maybeSingle();
+
+    if (fetchErr) return jsonNoStore({ error: fetchErr.message }, { status: 500 });
+    if (!existing) {
+      return jsonNoStore(
+        { error: "Order not found or invalid state transition for pickup" },
+        { status: 409 }
+      );
+    }
+
+    const inputPickupOtp = String(otp || "").trim();
+    const requiredPickupOtp = existing.pickup_otp ? String(existing.pickup_otp).trim() : "";
+    if (requiredPickupOtp && inputPickupOtp !== requiredPickupOtp) {
+      return jsonNoStore(
+        {
+          error: "Invalid Seller Pickup OTP. Ask the Agro Shop for the 4-digit Pickup OTP.",
+          code: "INVALID_PICKUP_OTP",
+        },
+        { status: 400 }
+      );
+    }
+
+    const pickupPhotoUrl = String(body.pickupPhotoUrl || "").trim();
+    if (
+      !pickupPhotoUrl ||
+      (!pickupPhotoUrl.startsWith("data:image/") && !pickupPhotoUrl.startsWith("http"))
+    ) {
+      return jsonNoStore(
+        {
+          error: "Mandatory parcel pickup photo proof is required before leaving shop.",
+          code: "PICKUP_PHOTO_REQUIRED",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { data: updated, error: updErr } = await safeUpdateOrder(
+      supabase,
+      orderId,
+      {
+        delivery_status: "picked_up",
+        picked_up_at: nowIso,
+        pickup_photo_url: pickupPhotoUrl,
+        partner_lat: partnerLat,
+        partner_lng: partnerLng,
+        updated_at: nowIso,
+      },
+      {
         delivery_status: "picked_up",
         picked_up_at: nowIso,
         partner_lat: partnerLat,
         partner_lng: partnerLng,
         updated_at: nowIso,
-      })
-      .eq("id", orderId)
-      .eq("delivery_partner_id", p.id)
-      .in("delivery_status", ["assigned", "ready_for_pickup"])
-      .select("*")
-      .maybeSingle();
+      }
+    );
 
     if (updErr) return jsonNoStore({ error: updErr.message }, { status: 500 });
     if (!updated) {
@@ -925,7 +1111,7 @@ export async function PATCH(request: Request) {
       status: "picked_up",
       lat: partnerLat,
       lng: partnerLng,
-      note: "Picked up from Agro Shop",
+      note: "Picked up from Agro Shop (OTP + Photo Proof Verified ✓)",
     });
 
     try {
@@ -1136,30 +1322,60 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const { data: delivered, error: delErr } = await supabase
-      .from("orders")
-      .update({
+    const dropPhotoUrl = String(body.dropPhotoUrl || "").trim();
+    if (
+      !dropPhotoUrl ||
+      (!dropPhotoUrl.startsWith("data:image/") && !dropPhotoUrl.startsWith("http"))
+    ) {
+      return jsonNoStore(
+        {
+          error: "Mandatory delivery drop-off photo proof is required to complete delivery.",
+          code: "DROP_PHOTO_REQUIRED",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { data: delivered, error: delErr } = await safeUpdateOrder(
+      supabase,
+      orderId,
+      {
+        delivery_status: "delivered",
+        status: "delivered",
+        delivered_at: nowIso,
+        drop_photo_url: dropPhotoUrl,
+        partner_lat: partnerLat,
+        partner_lng: partnerLng,
+        updated_at: nowIso,
+      },
+      {
         delivery_status: "delivered",
         status: "delivered",
         delivered_at: nowIso,
         partner_lat: partnerLat,
         partner_lng: partnerLng,
         updated_at: nowIso,
-      })
-      .eq("id", orderId)
-      .eq("delivery_partner_id", p.id)
-      .select("*")
-      .maybeSingle();
+      }
+    );
 
     if (delErr) {
       return jsonNoStore({ error: delErr.message }, { status: 500 });
     }
 
     try {
-      await supabase
+      const { error: pUpdErr } = await supabase
         .from("delivery_partners")
-        .update({ completed_deliveries: (p.completed_deliveries ?? 0) + 1 })
+        .update({
+          completed_deliveries: (p.completed_deliveries ?? 0) + 1,
+          deliveries_since_selfie: (p.deliveries_since_selfie ?? 0) + 1,
+        })
         .eq("id", p.id);
+      if (pUpdErr) {
+        await supabase
+          .from("delivery_partners")
+          .update({ completed_deliveries: (p.completed_deliveries ?? 0) + 1 })
+          .eq("id", p.id);
+      }
     } catch {}
 
     await logTrackingEvent(supabase, {
@@ -1168,7 +1384,7 @@ export async function PATCH(request: Request) {
       status: "delivered",
       lat: partnerLat,
       lng: partnerLng,
-      note: "Delivered to farmer ✓",
+      note: "Delivered to farmer (OTP + Drop Photo Proof Verified ✓)",
     });
 
     const enriched = await enrichOrders(

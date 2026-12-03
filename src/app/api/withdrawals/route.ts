@@ -44,6 +44,9 @@ async function computeWalletMetrics(
   }
 
   const totalOrderPay = realOrders.reduce((sum, row) => {
+    if (Boolean((row as { payout_hold?: boolean }).payout_hold)) {
+      return sum;
+    }
     const sc = row.shop_id ? shopCoords.get(row.shop_id) : undefined;
     const payout = calculatePartnerPayout({
       partnerLat: row.partner_lat ?? partner.lat,

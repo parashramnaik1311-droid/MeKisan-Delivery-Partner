@@ -97,6 +97,7 @@ export async function GET(request: Request) {
   let weeklyOrderPay = 0;
   let weeklyDeliveries = 0;
   let totalOrderPay = 0;
+  let heldEarnings = 0;
 
   const breakdown: EarningsBreakdownItem[] = realOrders.map((row) => {
     const shop = row.shop_id ? shopMap.get(row.shop_id) : undefined;
@@ -122,16 +123,21 @@ export async function GET(request: Request) {
     });
 
     const fee = payout.total_payout;
+    const isHeld = Boolean((row as { payout_hold?: boolean }).payout_hold);
     const ts = new Date(row.delivered_at || row.updated_at).getTime();
 
-    totalOrderPay += fee;
-    if (ts >= weekStartMs) {
-      weeklyOrderPay += fee;
-      weeklyDeliveries += 1;
-    }
-    if (ts >= todayStartMs) {
-      todayOrderPay += fee;
-      todayDeliveries += 1;
+    if (isHeld) {
+      heldEarnings += fee;
+    } else {
+      totalOrderPay += fee;
+      if (ts >= weekStartMs) {
+        weeklyOrderPay += fee;
+        weeklyDeliveries += 1;
+      }
+      if (ts >= todayStartMs) {
+        todayOrderPay += fee;
+        todayDeliveries += 1;
+      }
     }
 
     return {
@@ -144,6 +150,7 @@ export async function GET(request: Request) {
       total_amount: Number(row.total_amount ?? 0),
       payment_method: row.payment_method ?? null,
       payout_breakdown: payout,
+      payout_hold: isHeld,
       delivered_at: row.delivered_at,
       updated_at: row.updated_at,
     };
@@ -204,6 +211,7 @@ export async function GET(request: Request) {
     weeklyEarnings,
     weeklyDeliveries,
     totalEarnings,
+    heldEarnings,
     totalDeliveries: realOrders.length,
     totalWithdrawn,
     grossAvailableBeforeCod,

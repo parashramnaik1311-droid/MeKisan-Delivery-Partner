@@ -48,7 +48,7 @@ export function CodWalletSettlementCard({
 
   const payable = codWallet?.payableToCompany ?? 0;
   const advanceCredit = codWallet?.advanceCredit ?? 0;
-  const limit = codWallet?.codCashLimit ?? 1500;
+  const limit = codWallet?.codCashLimit ?? 2500;
   const usagePct = codWallet?.limitUsagePct ?? 0;
   const isBlocked = Boolean(codWallet?.isLimitExceeded);
   const settlements = codWallet?.settlements ?? [];

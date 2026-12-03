@@ -1,7 +1,18 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 
-const ALLOWED_KINDS = new Set(["aadhaar_front", "aadhaar_back", "selfie"]);
+const ALLOWED_KINDS = new Set([
+  "aadhaar_front",
+  "aadhaar_back",
+  "selfie",
+  "pan_card",
+  "driving_license",
+  "vehicle_rc",
+  "insurance",
+  "live_selfie",
+  "pickup_proof",
+  "drop_proof",
+]);
 const BUCKET_NAME = "partner-kyc";
 
 export async function POST(request: Request) {

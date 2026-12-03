@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { MobileShell } from "@/components/MobileShell";
 import { KycDocUpload } from "@/components/KycDocUpload";
+import { PartnerPolicyModal } from "@/components/PartnerPolicyModal";
 import { useApp } from "@/components/AppProvider";
 import { COMPANY_SUPPORT_EMAIL, COMPANY_SUPPORT_PHONE } from "@/lib/company";
 import { SERVICE_DISTRICTS } from "@/lib/geo";
@@ -85,9 +86,16 @@ export default function ProfilePage() {
   const [aadhaarBackUrl, setAadhaarBackUrl] = useState<string | null>(
     partner?.aadhaar_back_url ?? null
   );
+  const [panUrl, setPanUrl] = useState<string | null>(partner?.pan_url ?? null);
+  const [dlUrl, setDlUrl] = useState<string | null>(partner?.dl_url ?? null);
+  const [rcUrl, setRcUrl] = useState<string | null>(partner?.rc_url ?? null);
+  const [insuranceUrl, setInsuranceUrl] = useState<string | null>(
+    partner?.insurance_url ?? null
+  );
   const [selfieUrl, setSelfieUrl] = useState<string | null>(
     partner?.selfie_url ?? null
   );
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
 
   // Encrypted Bank Details
   const [bankAccountHolder, setBankAccountHolder] = useState(
@@ -133,6 +141,13 @@ export default function ProfilePage() {
     setVehicleNumber(partner.vehicle_number || "");
     setVillage(partner.village || "");
     setDistrict(partner.district || "Pune");
+    setAadhaarFrontUrl(partner.aadhaar_front_url ?? null);
+    setAadhaarBackUrl(partner.aadhaar_back_url ?? null);
+    setPanUrl(partner.pan_url ?? null);
+    setDlUrl(partner.dl_url ?? null);
+    setRcUrl(partner.rc_url ?? null);
+    setInsuranceUrl(partner.insurance_url ?? null);
+    setSelfieUrl(partner.selfie_url ?? null);
     setBankAccountHolder(partner.bank_account_holder || partner.full_name || "");
     setBankIfsc(partner.bank_ifsc || "");
     setBankName(partner.bank_name || "");
@@ -152,6 +167,10 @@ export default function ProfilePage() {
         district,
         aadhaar_front_url: aadhaarFrontUrl,
         aadhaar_back_url: aadhaarBackUrl,
+        pan_url: panUrl,
+        dl_url: dlUrl,
+        rc_url: rcUrl,
+        insurance_url: insuranceUrl,
         selfie_url: selfieUrl,
         bank_account_holder: bankAccountHolder.trim(),
         bank_ifsc: bankIfsc.trim().toUpperCase(),
@@ -389,7 +408,29 @@ export default function ProfilePage() {
               </span>
               <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
             </Link>
+
+            <button
+              type="button"
+              onClick={() => setPolicyModalOpen(true)}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-[#FDD835] flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                  Anti-Fraud, KYC & COD Policy (EN / मराठी)
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
           </section>
+
+          <PartnerPolicyModal
+            open={policyModalOpen}
+            initialLang={lang}
+            onClose={() => setPolicyModalOpen(false)}
+          />
 
           {/* PWA + Theme + Sign Out */}
           <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-100 dark:border-emerald-900/60 shadow-sm space-y-3">
@@ -584,6 +625,30 @@ export default function ProfilePage() {
                 label={t.aadhaarBack}
                 value={aadhaarBackUrl}
                 onChange={setAadhaarBackUrl}
+              />
+              <KycDocUpload
+                kind="pan_card"
+                label="PAN Card"
+                value={panUrl}
+                onChange={setPanUrl}
+              />
+              <KycDocUpload
+                kind="driving_license"
+                label="Driving License (DL)"
+                value={dlUrl}
+                onChange={setDlUrl}
+              />
+              <KycDocUpload
+                kind="vehicle_rc"
+                label="Vehicle RC Book"
+                value={rcUrl}
+                onChange={setRcUrl}
+              />
+              <KycDocUpload
+                kind="insurance"
+                label="Vehicle Insurance"
+                value={insuranceUrl}
+                onChange={setInsuranceUrl}
               />
             </div>
 

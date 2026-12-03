@@ -6,7 +6,17 @@ import { compressImageToDataUrl } from "@/lib/image";
 import { useApp } from "./AppProvider";
 
 interface KycDocUploadProps {
-  kind: "aadhaar_front" | "aadhaar_back" | "selfie";
+  kind:
+    | "aadhaar_front"
+    | "aadhaar_back"
+    | "selfie"
+    | "pan_card"
+    | "driving_license"
+    | "vehicle_rc"
+    | "insurance"
+    | "live_selfie"
+    | "pickup_proof"
+    | "drop_proof";
   label: string;
   value: string | null;
   onChange: (url: string) => void;

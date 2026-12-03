@@ -192,6 +192,13 @@ export default function EarningsPage() {
               </div>
             )}
 
+            {(summary?.heldEarnings ?? 0) > 0 && (
+              <div className="rounded-xl bg-rose-500/25 border border-rose-300/40 px-3 py-2 text-xs flex items-center justify-between gap-2 text-white">
+                <span>Held (GPS Anti-Fraud Review):</span>
+                <strong>₹{summary?.heldEarnings}</strong>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/15 text-xs">
               <div>
                 <p className="text-[11px] text-emerald-100/80">{t.totalEarnings}</p>
@@ -442,6 +449,11 @@ export default function EarningsPage() {
                             {item.payment_method === "cash" && (
                               <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold">
                                 COD CASH ₹{item.total_amount}
+                              </span>
+                            )}
+                            {item.payout_hold && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold">
+                                HELD (Review)
                               </span>
                             )}
                           </div>

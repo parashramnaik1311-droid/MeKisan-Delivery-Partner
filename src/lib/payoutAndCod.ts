@@ -377,7 +377,7 @@ export async function computeCodWalletState(
     Math.round((codCashSettled - codCashCollected) * 100) / 100
   );
 
-  const defaultTierLimit = (partner.completed_deliveries ?? 0) >= 25 ? 2000 : 1500;
+  const defaultTierLimit = 2500;
   const codCashLimit =
     typeof partner.cod_cash_limit === "number" && partner.cod_cash_limit > 0
       ? Number(partner.cod_cash_limit)
@@ -388,6 +388,13 @@ export async function computeCodWalletState(
     codCashLimit > 0
       ? Math.min(100, Math.round((payableToCompany / codCashLimit) * 100))
       : 0;
+
+  try {
+    await supabase
+      .from("delivery_partners")
+      .update({ pending_cod_cash: payableToCompany })
+      .eq("id", partner.id);
+  } catch {}
 
   return {
     codCashCollected,

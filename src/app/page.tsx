@@ -22,6 +22,7 @@ import { BuyerQrPaymentCard } from "@/components/BuyerQrPaymentCard";
 import { IncomingOrderAlertModal } from "@/components/IncomingOrderAlertModal";
 import { useApp } from "@/components/AppProvider";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { getPartnerDeviceId } from "@/lib/deviceFingerprint";
 import type { CodWalletState, DeliveryOrder } from "@/lib/types";
 
 export default function RadarHomePage() {
@@ -31,6 +32,7 @@ export default function RadarHomePage() {
     authFetch,
     toggleOnline,
     togglingDuty,
+    setLiveSelfieModalOpen,
     showToast,
     notifyNewOrder,
     seenOrderIdsRef,
@@ -188,6 +190,7 @@ export default function RadarHomePage() {
         body: JSON.stringify({
           orderId,
           action: "accept",
+          device_fingerprint_id: getPartnerDeviceId(),
           lat: partner?.lat ?? undefined,
           lng: partner?.lng ?? undefined,
         }),
@@ -195,6 +198,9 @@ export default function RadarHomePage() {
       const data = await res.json();
       if (!res.ok) {
         if (data.codWallet) setCodWallet(data.codWallet as CodWalletState);
+        if (data.code === "LIVE_SELFIE_REQUIRED") {
+          setLiveSelfieModalOpen(true);
+        }
         const msg =
           data.code === "COD_LIMIT_EXCEEDED"
             ? t.codLimitExceededTitle

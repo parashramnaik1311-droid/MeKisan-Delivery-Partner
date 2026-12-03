@@ -35,9 +35,22 @@ export interface DeliveryPartner {
   aadhaar_front_url?: string | null;
   aadhaar_back_url?: string | null;
   selfie_url?: string | null;
+  pan_url?: string | null;
+  dl_url?: string | null;
+  rc_url?: string | null;
+  insurance_url?: string | null;
   kyc_status?: KycStatus | null;
+  email?: string | null;
+  primary_device_id?: string | null;
+  device_fingerprint_id?: string | null;
+  last_selfie_verified_at?: string | null;
+  deliveries_since_selfie?: number;
+  pending_cod_cash?: number;
+  cancel_count?: number;
+  penalty_warnings?: number;
   bank_account_holder?: string | null;
   bank_account_number?: string | null;
+  bank_account_hash?: string | null;
   bank_ifsc?: string | null;
   bank_name?: string | null;
   upi_id?: string | null;
@@ -101,7 +114,7 @@ export interface DeliveryOrder {
   shop_id: string | null;
   items: OrderItem[] | null;
   total_amount: number | null;
-  delivery_mode: "delivery" | "pickup";
+  delivery_mode: "delivery" | "pickup" | "SELLER_SELF_DELIVERY";
   status: OrderStatus;
   delivery_partner_id: string | null;
   delivery_status: DeliveryStatus | null;
@@ -119,6 +132,12 @@ export interface DeliveryOrder {
   cancelled_by?: "buyer" | "seller" | "partner" | null;
   pickup_otp: string | null;
   delivery_otp: string | null;
+  pickup_photo_url?: string | null;
+  drop_photo_url?: string | null;
+  fraud_flagged?: boolean;
+  payout_hold?: boolean;
+  fraud_reason?: string | null;
+  rider_delivery_payout?: number | null;
   picked_up_at: string | null;
   delivered_at: string | null;
   partner_lat: number | null;
@@ -225,6 +244,7 @@ export interface EarningsBreakdownItem {
   total_amount: number;
   payment_method?: string | null;
   payout_breakdown?: PartnerPayoutBreakdown;
+  payout_hold?: boolean;
   delivered_at: string | null;
   updated_at: string;
 }
@@ -250,6 +270,7 @@ export interface EarningsSummary {
   weeklyEarnings: number;
   weeklyDeliveries: number;
   totalEarnings: number;
+  heldEarnings?: number;
   totalDeliveries: number;
   totalWithdrawn: number;
   grossAvailableBeforeCod?: number;
