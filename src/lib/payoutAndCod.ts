@@ -1,0 +1,381 @@
+import { haversineKm } from "@/lib/geo";
+import type { getSupabaseAdminClient } from "@/lib/supabase/server";
+import type {
+  CodSettlementRecord,
+  CodWalletState,
+  DeliveryPartner,
+  IncentiveSlabProgress,
+  PartnerPayoutBreakdown,
+  RateCardSummary,
+} from "@/lib/types";
+
+export const RATE_CARD: RateCardSummary = {
+  basePay: 25, // ₹25 guaranteed base pay
+  baseDistanceKm: 5, // Covers first 5 km (First Mile + Last Mile)
+  extraPerKm: 8, // ₹8/km beyond 5 km
+  peakSurgePay: 15, // Peak morning/evening dispatch hours
+  lateNightSurgePay: 25, // Late night 9 PM – 6 AM IST
+  rainSurgePay: 30, // Rain / weather surge
+  dailySlabs: [
+    { orders: 5, bonus: 50 },
+    { orders: 10, bonus: 120 },
+    { orders: 15, bonus: 200 },
+    { orders: 20, bonus: 300 },
+  ],
+  weeklySlabs: [
+    { orders: 35, bonus: 250 },
+    { orders: 60, bonus: 500 },
+  ],
+};
+
+// In-memory fallback mirror in case migration 011 has not yet been executed in Supabase
+type GlobalCodStore = {
+  settlements: Map<string, CodSettlementRecord[]>;
+};
+
+const g = globalThis as unknown as { __mkCodWalletStore?: GlobalCodStore };
+if (!g.__mkCodWalletStore) {
+  g.__mkCodWalletStore = { settlements: new Map() };
+}
+export const codWalletMemStore = g.__mkCodWalletStore;
+
+export function getIstDateKey(isoOrDate: string | Date): string {
+  const dt = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+  const ist = new Date(dt.getTime() + 5.5 * 60 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+}
+
+export function getIstHour(isoOrDate: string | Date): number {
+  const dt = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+  const ist = new Date(dt.getTime() + 5.5 * 60 * 60 * 1000);
+  return ist.getUTCHours();
+}
+
+export function getIstWeekBoundaries() {
+  const now = new Date();
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const istNow = new Date(now.getTime() + istOffsetMs);
+
+  const todayStartIst = new Date(istNow);
+  todayStartIst.setUTCHours(0, 0, 0, 0);
+
+  const weekStartIst = new Date(todayStartIst);
+  weekStartIst.setUTCDate(weekStartIst.getUTCDate() - 6);
+
+  return {
+    todayStartMs: todayStartIst.getTime() - istOffsetMs,
+    weekStartMs: weekStartIst.getTime() - istOffsetMs,
+    todayDateKey: istNow.toISOString().slice(0, 10),
+  };
+}
+
+/**
+ * Computes Zomato/Swiggy-style 3-part Partner Payout:
+ * 1. Base Pay (₹25 for first 5 km, even for 1–2 km orders)
+ * 2. Long Distance Pay (₹8/km after 5 km counting First Mile + Last Mile)
+ * 3. Surge Pay (Peak / Late Night ₹15–₹25+)
+ */
+export function calculatePartnerPayout(params: {
+  partnerLat?: number | null;
+  partnerLng?: number | null;
+  shopLat?: number | null;
+  shopLng?: number | null;
+  buyerLat?: number | null;
+  buyerLng?: number | null;
+  orderDistanceKm?: number | null;
+  legacyDeliveryFee?: number | null;
+  createdAt?: string | null;
+  storedBreakdown?: {
+    partner_base_pay?: number | null;
+    partner_distance_pay?: number | null;
+    partner_surge_pay?: number | null;
+    partner_first_mile_km?: number | null;
+    partner_last_mile_km?: number | null;
+    partner_total_payout?: number | null;
+  } | null;
+}): PartnerPayoutBreakdown {
+  const sb = params.storedBreakdown;
+  if (sb && typeof sb.partner_total_payout === "number" && sb.partner_total_payout > 0) {
+    const fm = Number(sb.partner_first_mile_km ?? 0.8);
+    const lm = Number(sb.partner_last_mile_km ?? 1.5);
+    const totalTripKm = Math.round((fm + lm) * 10) / 10;
+    const basePay = Number(sb.partner_base_pay ?? RATE_CARD.basePay);
+    const longDist = Number(sb.partner_distance_pay ?? 0);
+    const surgePay = Number(sb.partner_surge_pay ?? 0);
+    return {
+      first_mile_km: fm,
+      last_mile_km: lm,
+      total_trip_km: totalTripKm,
+      base_km_covered: RATE_CARD.baseDistanceKm,
+      extra_km: Math.max(0, Math.round((totalTripKm - RATE_CARD.baseDistanceKm) * 10) / 10),
+      base_pay: basePay,
+      long_distance_pay: longDist,
+      surge_pay: surgePay,
+      surge_label: surgePay >= 25 ? "Late Night Surge" : surgePay > 0 ? "Peak Surge" : "",
+      total_payout: Math.round(sb.partner_total_payout),
+    };
+  }
+
+  // First Mile: Partner -> Agro Shop
+  const computedFirstMile = haversineKm(
+    params.partnerLat,
+    params.partnerLng,
+    params.shopLat,
+    params.shopLng
+  );
+  const firstMileKm =
+    computedFirstMile !== null && Number.isFinite(computedFirstMile)
+      ? Math.max(0.2, Math.round(computedFirstMile * 10) / 10)
+      : 0.8;
+
+  // Last Mile: Agro Shop -> Buyer
+  const computedLastMile = haversineKm(
+    params.shopLat,
+    params.shopLng,
+    params.buyerLat,
+    params.buyerLng
+  );
+  const lastMileKm =
+    computedLastMile !== null && Number.isFinite(computedLastMile)
+      ? Math.max(0.3, Math.round(computedLastMile * 10) / 10)
+      : typeof params.orderDistanceKm === "number" &&
+        Number.isFinite(params.orderDistanceKm) &&
+        params.orderDistanceKm > 0
+      ? Math.round(params.orderDistanceKm * 10) / 10
+      : 1.8;
+
+  const totalTripKm = Math.round((firstMileKm + lastMileKm) * 10) / 10;
+  const extraKm = Math.max(
+    0,
+    Math.round((totalTripKm - RATE_CARD.baseDistanceKm) * 10) / 10
+  );
+
+  const basePay = RATE_CARD.basePay;
+  const longDistancePay = Math.round(extraKm * RATE_CARD.extraPerKm);
+
+  const hour = getIstHour(params.createdAt || new Date().toISOString());
+  let surgePay = 0;
+  let surgeLabel = "";
+  if (hour >= 21 || hour < 6) {
+    surgePay = RATE_CARD.lateNightSurgePay;
+    surgeLabel = "Late Night Surge";
+  } else if ((hour >= 7 && hour <= 10) || (hour >= 17 && hour <= 20)) {
+    surgePay = RATE_CARD.peakSurgePay;
+    surgeLabel = "Peak Hour Bonus";
+  }
+
+  const rateCardTotal = basePay + longDistancePay + surgePay;
+
+  return {
+    first_mile_km: firstMileKm,
+    last_mile_km: lastMileKm,
+    total_trip_km: totalTripKm,
+    base_km_covered: RATE_CARD.baseDistanceKm,
+    extra_km: extraKm,
+    base_pay: basePay,
+    long_distance_pay: longDistancePay,
+    surge_pay: surgePay,
+    surge_label: surgeLabel,
+    total_payout: Math.round(rateCardTotal),
+  };
+}
+
+/**
+ * Awards highest reached Daily Slab Bonus (5/10/15/20 orders/day -> ₹50/₹120/₹200/₹300)
+ * plus Weekly Slab Bonus (35/60 orders -> ₹250/₹500).
+ */
+export function calculateIncentiveSlabs(
+  orders: Array<{ delivered_at?: string | null; updated_at: string }>
+): IncentiveSlabProgress {
+  const { todayStartMs, weekStartMs, todayDateKey } = getIstWeekBoundaries();
+  const dailyCounts = new Map<string, number>();
+  let todayOrders = 0;
+  let weeklyOrders = 0;
+
+  for (const row of orders) {
+    const iso = row.delivered_at || row.updated_at;
+    const ms = new Date(iso).getTime();
+    const dayKey = getIstDateKey(iso);
+    dailyCounts.set(dayKey, (dailyCounts.get(dayKey) || 0) + 1);
+    if (ms >= todayStartMs || dayKey === todayDateKey) todayOrders += 1;
+    if (ms >= weekStartMs) weeklyOrders += 1;
+  }
+
+  const pickDailyBonus = (count: number) => {
+    let best = 0;
+    for (const slab of RATE_CARD.dailySlabs) {
+      if (count >= slab.orders) best = slab.bonus;
+    }
+    return best;
+  };
+
+  let totalDailyBonuses = 0;
+  let todayDailyBonus = 0;
+  let weeklyDailyBonuses = 0;
+
+  for (const [dayKey, count] of dailyCounts.entries()) {
+    const bonus = pickDailyBonus(count);
+    totalDailyBonuses += bonus;
+    if (dayKey === todayDateKey) todayDailyBonus = bonus;
+    const dayMs = new Date(`${dayKey}T00:00:00+05:30`).getTime();
+    if (dayMs >= weekStartMs) weeklyDailyBonuses += bonus;
+  }
+
+  let weeklyMilestoneBonus = 0;
+  for (const wSlab of RATE_CARD.weeklySlabs) {
+    if (weeklyOrders >= wSlab.orders) weeklyMilestoneBonus = wSlab.bonus;
+  }
+
+  const nextDailyTarget =
+    RATE_CARD.dailySlabs.find((s) => todayOrders < s.orders) || null;
+  const nextWeeklyTarget =
+    RATE_CARD.weeklySlabs.find((s) => weeklyOrders < s.orders) || null;
+
+  return {
+    todayOrders,
+    todayBonusEarned: todayDailyBonus,
+    nextDailyTargetOrders: nextDailyTarget ? nextDailyTarget.orders : null,
+    nextDailyTargetBonus: nextDailyTarget ? nextDailyTarget.bonus : null,
+    weeklyOrders,
+    weeklyBonusEarned: weeklyMilestoneBonus,
+    nextWeeklyTargetOrders: nextWeeklyTarget ? nextWeeklyTarget.orders : null,
+    nextWeeklyTargetBonus: nextWeeklyTarget ? nextWeeklyTarget.bonus : null,
+    totalIncentiveBonuses: totalDailyBonuses + weeklyMilestoneBonus,
+    weeklyIncentiveBonuses: weeklyDailyBonuses + weeklyMilestoneBonus,
+  };
+}
+
+export async function listCodSettlements(
+  supabase: ReturnType<typeof getSupabaseAdminClient>,
+  partnerId: string
+): Promise<CodSettlementRecord[]> {
+  const memRows = codWalletMemStore.settlements.get(partnerId) || [];
+  try {
+    const { data, error } = await supabase
+      .from("partner_cod_settlements")
+      .select("*")
+      .eq("partner_id", partnerId)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (!error && Array.isArray(data)) {
+      const dbIds = new Set(data.map((r) => r.reference_id));
+      const extraMem = memRows.filter((m) => !dbIds.has(m.reference_id));
+      return [...extraMem, ...(data as CodSettlementRecord[])];
+    }
+  } catch {
+    // Graceful fallback before migration 011
+  }
+  return memRows;
+}
+
+export async function insertCodSettlement(
+  supabase: ReturnType<typeof getSupabaseAdminClient>,
+  record: {
+    partner_id: string;
+    amount: number;
+    payment_method: CodSettlementRecord["payment_method"];
+    payment_gateway?: string | null;
+    reference_id: string;
+    note?: string | null;
+  }
+): Promise<CodSettlementRecord> {
+  const nowIso = new Date().toISOString();
+  const fallbackRecord: CodSettlementRecord = {
+    id: `cod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    partner_id: record.partner_id,
+    amount: record.amount,
+    payment_method: record.payment_method,
+    payment_gateway: record.payment_gateway || null,
+    reference_id: record.reference_id,
+    status: "settled",
+    note: record.note || null,
+    created_at: nowIso,
+    settled_at: nowIso,
+  };
+
+  try {
+    const { data, error } = await supabase
+      .from("partner_cod_settlements")
+      .insert({
+        partner_id: record.partner_id,
+        amount: record.amount,
+        payment_method: record.payment_method,
+        payment_gateway: record.payment_gateway || null,
+        reference_id: record.reference_id,
+        status: "settled",
+        note: record.note || null,
+        settled_at: nowIso,
+      })
+      .select("*")
+      .single();
+
+    if (!error && data) {
+      return data as CodSettlementRecord;
+    }
+  } catch {
+    // Fallback to process mirror if migration 011 not yet applied
+  }
+
+  const prev = codWalletMemStore.settlements.get(record.partner_id) || [];
+  codWalletMemStore.settlements.set(record.partner_id, [fallbackRecord, ...prev]);
+  return fallbackRecord;
+}
+
+export async function computeCodWalletState(
+  supabase: ReturnType<typeof getSupabaseAdminClient>,
+  partner: DeliveryPartner
+): Promise<CodWalletState> {
+  const { data: cashOrders } = await supabase
+    .from("orders")
+    .select("id, order_code, total_amount, payment_collected, payment_method, status, delivery_status")
+    .eq("delivery_partner_id", partner.id)
+    .eq("delivery_mode", "delivery")
+    .eq("payment_method", "cash")
+    .eq("payment_collected", true)
+    .or("order_code.is.null,order_code.not.like.ENQ-%");
+
+  const validCashOrders = (cashOrders ?? []).filter((o) => {
+    const code = o.order_code?.trim().toUpperCase();
+    return (!code || !code.startsWith("ENQ-")) && o.status !== "cancelled" && o.status !== "rejected";
+  });
+
+  const codCashCollected = Math.round(
+    validCashOrders.reduce((sum, r) => sum + Number(r.total_amount ?? 0), 0) * 100
+  ) / 100;
+
+  const settlements = await listCodSettlements(supabase, partner.id);
+  const codCashSettled = Math.round(
+    settlements
+      .filter((s) => s.status === "settled")
+      .reduce((sum, s) => sum + Number(s.amount ?? 0), 0) * 100
+  ) / 100;
+
+  const payableToCompany = Math.max(
+    0,
+    Math.round((codCashCollected - codCashSettled) * 100) / 100
+  );
+
+  const defaultTierLimit = (partner.completed_deliveries ?? 0) >= 25 ? 2000 : 1500;
+  const codCashLimit =
+    typeof partner.cod_cash_limit === "number" && partner.cod_cash_limit > 0
+      ? Number(partner.cod_cash_limit)
+      : defaultTierLimit;
+
+  const isLimitExceeded = payableToCompany >= codCashLimit;
+  const limitUsagePct =
+    codCashLimit > 0
+      ? Math.min(100, Math.round((payableToCompany / codCashLimit) * 100))
+      : 0;
+
+  return {
+    codCashCollected,
+    codCashSettled,
+    payableToCompany,
+    walletBalanceSigned: payableToCompany > 0 ? -payableToCompany : 0,
+    codCashLimit,
+    limitUsagePct,
+    isLimitExceeded,
+    settlements,
+  };
+}

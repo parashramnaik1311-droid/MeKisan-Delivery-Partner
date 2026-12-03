@@ -47,6 +47,7 @@ export interface DeliveryPartner {
   completed_deliveries?: number;
   declined_offers?: number;
   rating_score?: number;
+  cod_cash_limit?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -107,6 +108,13 @@ export interface DeliveryOrder {
   delivery_fee: number | null;
   partner_earning?: number | null;
   company_fee?: number | null;
+  partner_base_pay?: number | null;
+  partner_distance_pay?: number | null;
+  partner_surge_pay?: number | null;
+  partner_first_mile_km?: number | null;
+  partner_last_mile_km?: number | null;
+  partner_total_payout?: number | null;
+  payout_breakdown?: PartnerPayoutBreakdown;
   cancel_reason?: string | null;
   cancelled_by?: "buyer" | "seller" | "partner" | null;
   pickup_otp: string | null;
@@ -135,6 +143,74 @@ export interface DeliveryOrder {
   tracking_events?: OrderTrackingEvent[];
 }
 
+export interface PartnerPayoutBreakdown {
+  first_mile_km: number;
+  last_mile_km: number;
+  total_trip_km: number;
+  base_km_covered: number;
+  extra_km: number;
+  base_pay: number;
+  long_distance_pay: number;
+  surge_pay: number;
+  surge_label: string;
+  total_payout: number;
+}
+
+export interface RateCardSummary {
+  basePay: number;
+  baseDistanceKm: number;
+  extraPerKm: number;
+  peakSurgePay: number;
+  lateNightSurgePay: number;
+  rainSurgePay: number;
+  dailySlabs: Array<{ orders: number; bonus: number }>;
+  weeklySlabs: Array<{ orders: number; bonus: number }>;
+}
+
+export interface IncentiveSlabProgress {
+  todayOrders: number;
+  todayBonusEarned: number;
+  nextDailyTargetOrders: number | null;
+  nextDailyTargetBonus: number | null;
+  weeklyOrders: number;
+  weeklyBonusEarned: number;
+  nextWeeklyTargetOrders: number | null;
+  nextWeeklyTargetBonus: number | null;
+  totalIncentiveBonuses: number;
+  weeklyIncentiveBonuses: number;
+}
+
+export type CodSettlementMethod =
+  | "upi"
+  | "net_banking"
+  | "debit_card"
+  | "billdesk"
+  | "weekly_payout_deduction";
+
+export interface CodSettlementRecord {
+  id: string;
+  partner_id: string;
+  amount: number;
+  payment_method: CodSettlementMethod;
+  payment_gateway: string | null;
+  reference_id: string;
+  status: "pending" | "settled" | "failed";
+  note: string | null;
+  created_at: string;
+  settled_at: string | null;
+}
+
+export interface CodWalletState {
+  codCashCollected: number;
+  codCashSettled: number;
+  payableToCompany: number;
+  walletBalanceSigned: number;
+  codCashLimit: number;
+  limitUsagePct: number;
+  isLimitExceeded: boolean;
+  settlements: CodSettlementRecord[];
+}
+
 export interface EarningsBreakdownItem {
   id: string;
   order_code: string | null;
@@ -143,6 +219,8 @@ export interface EarningsBreakdownItem {
   shop_name: string | null;
   delivery_fee: number;
   total_amount: number;
+  payment_method?: string | null;
+  payout_breakdown?: PartnerPayoutBreakdown;
   delivered_at: string | null;
   updated_at: string;
 }
@@ -170,6 +248,7 @@ export interface EarningsSummary {
   totalEarnings: number;
   totalDeliveries: number;
   totalWithdrawn: number;
+  grossAvailableBeforeCod?: number;
   availableBalance: number;
   bankConfigured: boolean;
   bankSummary: {
@@ -181,4 +260,7 @@ export interface EarningsSummary {
   } | null;
   breakdown: EarningsBreakdownItem[];
   withdrawals: WithdrawalRecord[];
+  codWallet?: CodWalletState;
+  rateCard?: RateCardSummary;
+  incentiveProgress?: IncentiveSlabProgress;
 }

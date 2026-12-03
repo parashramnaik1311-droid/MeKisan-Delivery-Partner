@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowRight,
+  Banknote,
   IndianRupee,
   Loader2,
   MapPin,
@@ -19,7 +22,7 @@ import { BuyerQrPaymentCard } from "@/components/BuyerQrPaymentCard";
 import { IncomingOrderAlertModal } from "@/components/IncomingOrderAlertModal";
 import { useApp } from "@/components/AppProvider";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import type { DeliveryOrder } from "@/lib/types";
+import type { CodWalletState, DeliveryOrder } from "@/lib/types";
 
 export default function RadarHomePage() {
   const {
@@ -38,6 +41,7 @@ export default function RadarHomePage() {
   const [incomingAlertOrder, setIncomingAlertOrder] =
     useState<DeliveryOrder | null>(null);
   const [todayStats, setTodayStats] = useState({ deliveries: 0, earnings: 0 });
+  const [codWallet, setCodWallet] = useState<CodWalletState | null>(null);
   const [waitingAvailableCount, setWaitingAvailableCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [claimingId, setClaimingId] = useState<string | null>(null);
@@ -89,6 +93,7 @@ export default function RadarHomePage() {
         setAvailableOrders(nextAvail);
         setWaitingAvailableCount(Number(data.waitingAvailableCount ?? nextAvail.length));
         setTodayStats(nextStats);
+        if (data.codWallet) setCodWallet(data.codWallet as CodWalletState);
 
         try {
           localStorage.setItem(
@@ -189,8 +194,11 @@ export default function RadarHomePage() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.codWallet) setCodWallet(data.codWallet as CodWalletState);
         const msg =
-          data.code === "ALREADY_CLAIMED"
+          data.code === "COD_LIMIT_EXCEEDED"
+            ? t.codLimitExceededTitle
+            : data.code === "ALREADY_CLAIMED"
             ? t.orderAlreadyClaimed
             : data.code === "ACTIVE_ORDER_EXISTS"
             ? t.activeOrderExists
@@ -346,6 +354,45 @@ export default function RadarHomePage() {
           </div>
         </div>
       </section>
+
+      {/* COD Cash Wallet Limit Banner / Status Bar */}
+      {codWallet && codWallet.payableToCompany > 0 && (
+        <Link
+          href="/earnings#cod-wallet"
+          className={`flex items-center justify-between gap-2.5 rounded-[20px] px-4 py-3 border shadow-sm transition ${
+            codWallet.isLimitExceeded
+              ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200"
+              : "bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-200"
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            {codWallet.isLimitExceeded ? (
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+            ) : (
+              <Banknote className="w-5 h-5 text-amber-700 dark:text-[#FDD835] shrink-0" />
+            )}
+            <div className="min-w-0">
+              <p className="text-xs font-black truncate">
+                {codWallet.isLimitExceeded
+                  ? t.codLimitExceededTitle
+                  : `${t.payableToCompanyLabel}: -₹${codWallet.payableToCompany}`}
+              </p>
+              <p className="text-[11px] opacity-85 truncate">
+                {t.codLimitLabel}: ₹{codWallet.payableToCompany} / ₹{codWallet.codCashLimit} ({codWallet.limitUsagePct}%)
+              </p>
+            </div>
+          </div>
+          <span
+            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold ${
+              codWallet.isLimitExceeded
+                ? "bg-rose-600 text-white"
+                : "bg-[#FDD835] text-emerald-950"
+            }`}
+          >
+            {t.settleCodOnlineBtn} →
+          </span>
+        </Link>
+      )}
 
       {/* Active Accepted Orders — Front and center at top of Home Screen */}
       {activeOrders.length > 0 && (
@@ -561,14 +608,28 @@ export default function RadarHomePage() {
                 </div>
 
                 {/* Summary row */}
-                <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 px-1">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600 dark:text-slate-300 px-1">
                   <span>
                     {order.items?.length ?? 0} {t.itemsCount}
+                    {order.payout_breakdown
+                      ? ` • ${order.payout_breakdown.total_trip_km} km (${order.payout_breakdown.first_mile_km}+${order.payout_breakdown.last_mile_km})`
+                      : ""}
                   </span>
                   <span className="font-bold">
                     {t.orderTotal}: ₹{order.total_amount ?? 0}
                   </span>
                 </div>
+                {order.payout_breakdown && (
+                  <p className="px-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    Base ₹{order.payout_breakdown.base_pay}
+                    {order.payout_breakdown.long_distance_pay > 0
+                      ? ` + Dist ₹${order.payout_breakdown.long_distance_pay}`
+                      : ""}
+                    {order.payout_breakdown.surge_pay > 0
+                      ? ` + ${order.payout_breakdown.surge_label || "Surge"} ₹${order.payout_breakdown.surge_pay}`
+                      : ""}
+                  </p>
+                )}
 
                 <div className="grid grid-cols-2 gap-2">
                   <button

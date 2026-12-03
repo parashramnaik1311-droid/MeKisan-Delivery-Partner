@@ -1,54 +1,106 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { decryptBankValue, maskBankAccountNumber } from "@/lib/crypto";
+import {
+  calculateIncentiveSlabs,
+  calculatePartnerPayout,
+  computeCodWalletState,
+  insertCodSettlement,
+} from "@/lib/payoutAndCod";
 import type { DeliveryPartner, WithdrawalRecord } from "@/lib/types";
 
-function isRealOrder(row: { order_code?: string | null }): boolean {
+function isRealOrder(row: { order_code?: string | null; status?: string | null }): boolean {
   const code = row.order_code?.trim().toUpperCase();
-  return !code || !code.startsWith("ENQ-");
+  return (!code || !code.startsWith("ENQ-")) && row.status !== "cancelled" && row.status !== "rejected";
 }
 
 async function computeWalletMetrics(
   supabase: ReturnType<typeof getSupabaseAdminClient>,
-  partnerId: string
+  partner: DeliveryPartner
 ) {
   const { data: deliveredOrders, error: ordErr } = await supabase
     .from("orders")
-    .select("id, order_code, delivery_fee")
+    .select("*")
     .eq("delivery_mode", "delivery")
-    .eq("delivery_partner_id", partnerId)
+    .eq("delivery_partner_id", partner.id)
     .or("delivery_status.eq.delivered,status.eq.delivered")
     .or("order_code.is.null,order_code.not.like.ENQ-%");
 
   if (ordErr) throw new Error(ordErr.message);
 
-  const totalEarnings = (deliveredOrders ?? [])
-    .filter(isRealOrder)
-    .reduce((sum, row) => {
-      const rawFee = Number(row.delivery_fee ?? 20);
-      const companyFee = Math.round(rawFee * 0.25);
-      return sum + Math.max(0, rawFee - companyFee);
-    }, 0);
+  const realOrders = (deliveredOrders ?? []).filter(isRealOrder);
+  const shopIds = Array.from(
+    new Set(realOrders.map((o) => o.shop_id).filter((id): id is string => Boolean(id)))
+  );
+  const shopCoords = new Map<string, { lat?: number | null; lng?: number | null }>();
+  if (shopIds.length > 0) {
+    const { data: shops } = await supabase
+      .from("agro_shops")
+      .select("id, lat, lng")
+      .in("id", shopIds);
+    for (const s of shops ?? []) {
+      shopCoords.set(s.id, { lat: s.lat, lng: s.lng });
+    }
+  }
 
-  const { data: withdrawals, error: wdErr } = await supabase
-    .from("partner_withdrawals")
-    .select("*")
-    .eq("partner_id", partnerId)
-    .order("created_at", { ascending: false });
+  const totalOrderPay = realOrders.reduce((sum, row) => {
+    const sc = row.shop_id ? shopCoords.get(row.shop_id) : undefined;
+    const payout = calculatePartnerPayout({
+      partnerLat: row.partner_lat ?? partner.lat,
+      partnerLng: row.partner_lng ?? partner.lng,
+      shopLat: sc?.lat,
+      shopLng: sc?.lng,
+      buyerLat: row.buyer_lat,
+      buyerLng: row.buyer_lng,
+      orderDistanceKm: row.distance_km,
+      legacyDeliveryFee: row.delivery_fee,
+      createdAt: row.created_at,
+      storedBreakdown: {
+        partner_base_pay: row.partner_base_pay,
+        partner_distance_pay: row.partner_distance_pay,
+        partner_surge_pay: row.partner_surge_pay,
+        partner_first_mile_km: row.partner_first_mile_km,
+        partner_last_mile_km: row.partner_last_mile_km,
+        partner_total_payout: row.partner_total_payout,
+      },
+    });
+    return sum + payout.total_payout;
+  }, 0);
+
+  const slabs = calculateIncentiveSlabs(realOrders);
+  const totalEarnings = totalOrderPay + slabs.totalIncentiveBonuses;
+
+  const [{ data: wdRows, error: wdErr }, codWallet] = await Promise.all([
+    supabase
+      .from("partner_withdrawals")
+      .select("*")
+      .eq("partner_id", partner.id)
+      .order("created_at", { ascending: false }),
+    computeCodWalletState(supabase, partner),
+  ]);
 
   if (wdErr) throw new Error(wdErr.message);
 
-  const validWithdrawals = (withdrawals ?? []) as WithdrawalRecord[];
+  const validWithdrawals = (wdRows ?? []) as WithdrawalRecord[];
   const totalWithdrawn = validWithdrawals
     .filter((w) => w.status !== "failed")
     .reduce((sum, w) => sum + Number(w.amount ?? 0), 0);
 
-  const availableBalance = Math.max(0, Math.round((totalEarnings - totalWithdrawn) * 100) / 100);
+  const grossAvailableBeforeCod = Math.max(
+    0,
+    Math.round((totalEarnings - totalWithdrawn) * 100) / 100
+  );
+  const availableBalance = Math.max(
+    0,
+    Math.round((grossAvailableBeforeCod - codWallet.payableToCompany) * 100) / 100
+  );
 
   return {
     totalEarnings,
     totalWithdrawn,
+    grossAvailableBeforeCod,
     availableBalance,
+    codWallet,
     withdrawals: validWithdrawals,
   };
 }
@@ -71,7 +123,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const metrics = await computeWalletMetrics(supabase, partner.id);
+    const metrics = await computeWalletMetrics(supabase, partner as DeliveryPartner);
     return NextResponse.json(metrics);
   } catch (err) {
     return NextResponse.json(
@@ -133,11 +185,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const metrics = await computeWalletMetrics(supabase, partner.id);
+    const metrics = await computeWalletMetrics(supabase, partner);
     if (amount > metrics.availableBalance) {
       return NextResponse.json(
         {
-          error: `Insufficient wallet balance (Available: ₹${metrics.availableBalance})`,
+          error: `Insufficient withdrawable payout after COD cash deduction (Available: ₹${metrics.availableBalance})`,
           code: "INSUFFICIENT_BALANCE",
           availableBalance: metrics.availableBalance,
         },
@@ -171,6 +223,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: insErr.message }, { status: 500 });
     }
 
+    // Automatically settle pending COD cash from payout if partner held COD cash below limit
+    const pendingCod = metrics.codWallet.payableToCompany;
+    let deductedCodAmount = 0;
+    if (pendingCod > 0 && metrics.grossAvailableBeforeCod >= pendingCod) {
+      deductedCodAmount = pendingCod;
+      await insertCodSettlement(supabase, {
+        partner_id: partner.id,
+        amount: deductedCodAmount,
+        payment_method: "weekly_payout_deduction",
+        payment_gateway: "Weekly Payout Auto-Deduction",
+        reference_id: `DEDUCT-${referenceId}`,
+        note: `Auto-deducted ₹${deductedCodAmount} COD cash from ₹${metrics.grossAvailableBeforeCod} payout`,
+      });
+    }
+
     const updatedBalance = Math.max(
       0,
       Math.round((metrics.availableBalance - amount) * 100) / 100
@@ -179,6 +246,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         withdrawal,
+        deductedCodAmount,
         availableBalance: updatedBalance,
         totalWithdrawn: metrics.totalWithdrawn + amount,
       },

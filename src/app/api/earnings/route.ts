@@ -1,29 +1,19 @@
 import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { decryptBankValue, maskBankAccountNumber } from "@/lib/crypto";
+import {
+  calculateIncentiveSlabs,
+  calculatePartnerPayout,
+  computeCodWalletState,
+  getIstWeekBoundaries,
+  RATE_CARD,
+} from "@/lib/payoutAndCod";
 import type {
   DeliveryPartner,
   EarningsBreakdownItem,
   EarningsSummary,
   WithdrawalRecord,
 } from "@/lib/types";
-
-function getIstBoundaries() {
-  const now = new Date();
-  const istOffsetMs = 5.5 * 60 * 60 * 1000;
-  const istNow = new Date(now.getTime() + istOffsetMs);
-
-  const todayStartIst = new Date(istNow);
-  todayStartIst.setUTCHours(0, 0, 0, 0);
-
-  const weekStartIst = new Date(todayStartIst);
-  weekStartIst.setUTCDate(weekStartIst.getUTCDate() - 6);
-
-  return {
-    todayStartMs: todayStartIst.getTime() - istOffsetMs,
-    weekStartMs: weekStartIst.getTime() - istOffsetMs,
-  };
-}
 
 export async function GET(request: Request) {
   const { user, error: authError } = await getAuthUserFromRequest(request);
@@ -51,11 +41,13 @@ export async function GET(request: Request) {
       totalEarnings: 0,
       totalDeliveries: 0,
       totalWithdrawn: 0,
+      grossAvailableBeforeCod: 0,
       availableBalance: 0,
       bankConfigured: false,
       bankSummary: null,
       breakdown: [],
       withdrawals: [],
+      rateCard: RATE_CARD,
     };
     return NextResponse.json(empty);
   }
@@ -64,9 +56,7 @@ export async function GET(request: Request) {
 
   const { data: orders, error: ordersErr } = await supabase
     .from("orders")
-    .select(
-      "id, order_code, farmer_name, village, shop_id, delivery_fee, total_amount, delivered_at, updated_at, delivery_status, status"
-    )
+    .select("*")
     .eq("delivery_mode", "delivery")
     .eq("delivery_partner_id", partner.id)
     .or("delivery_status.eq.delivered,status.eq.delivered")
@@ -80,43 +70,66 @@ export async function GET(request: Request) {
 
   const realOrders = (orders ?? []).filter((o) => {
     const code = o.order_code?.trim().toUpperCase();
-    return !code || !code.startsWith("ENQ-");
+    return (!code || !code.startsWith("ENQ-")) && o.status !== "cancelled" && o.status !== "rejected";
   });
 
   const shopIds = Array.from(
     new Set(realOrders.map((o) => o.shop_id).filter((id): id is string => Boolean(id)))
   );
-  const shopNames = new Map<string, string>();
+  const shopMap = new Map<string, { shop_name: string; lat?: number | null; lng?: number | null }>();
   if (shopIds.length > 0) {
     const { data: shops } = await supabase
       .from("agro_shops")
-      .select("id, shop_name")
+      .select("id, shop_name, lat, lng")
       .in("id", shopIds);
     for (const shop of shops ?? []) {
-      shopNames.set(shop.id, shop.shop_name);
+      shopMap.set(shop.id, {
+        shop_name: shop.shop_name,
+        lat: shop.lat,
+        lng: shop.lng,
+      });
     }
   }
 
-  const { todayStartMs, weekStartMs } = getIstBoundaries();
-  let todayEarnings = 0;
+  const { todayStartMs, weekStartMs } = getIstWeekBoundaries();
+  let todayOrderPay = 0;
   let todayDeliveries = 0;
-  let weeklyEarnings = 0;
+  let weeklyOrderPay = 0;
   let weeklyDeliveries = 0;
-  let totalEarnings = 0;
+  let totalOrderPay = 0;
 
   const breakdown: EarningsBreakdownItem[] = realOrders.map((row) => {
-    const rawFee = Number(row.delivery_fee ?? 20);
-    const companyFee = Math.round(rawFee * 0.25);
-    const fee = Math.max(0, rawFee - companyFee);
+    const shop = row.shop_id ? shopMap.get(row.shop_id) : undefined;
+    const payout = calculatePartnerPayout({
+      partnerLat: row.partner_lat ?? partner.lat,
+      partnerLng: row.partner_lng ?? partner.lng,
+      shopLat: shop?.lat,
+      shopLng: shop?.lng,
+      buyerLat: row.buyer_lat,
+      buyerLng: row.buyer_lng,
+      orderDistanceKm: row.distance_km,
+      legacyDeliveryFee: row.delivery_fee,
+      createdAt: row.created_at,
+      storedBreakdown: {
+        partner_base_pay: row.partner_base_pay,
+        partner_distance_pay: row.partner_distance_pay,
+        partner_surge_pay: row.partner_surge_pay,
+        partner_first_mile_km: row.partner_first_mile_km,
+        partner_last_mile_km: row.partner_last_mile_km,
+        partner_total_payout: row.partner_total_payout,
+      },
+    });
+
+    const fee = payout.total_payout;
     const ts = new Date(row.delivered_at || row.updated_at).getTime();
 
-    totalEarnings += fee;
+    totalOrderPay += fee;
     if (ts >= weekStartMs) {
-      weeklyEarnings += fee;
+      weeklyOrderPay += fee;
       weeklyDeliveries += 1;
     }
     if (ts >= todayStartMs) {
-      todayEarnings += fee;
+      todayOrderPay += fee;
       todayDeliveries += 1;
     }
 
@@ -125,21 +138,31 @@ export async function GET(request: Request) {
       order_code: row.order_code,
       farmer_name: row.farmer_name,
       village: row.village,
-      shop_name: row.shop_id ? shopNames.get(row.shop_id) ?? null : null,
+      shop_name: shop?.shop_name ?? null,
       delivery_fee: fee,
       total_amount: Number(row.total_amount ?? 0),
+      payment_method: row.payment_method ?? null,
+      payout_breakdown: payout,
       delivered_at: row.delivered_at,
       updated_at: row.updated_at,
     };
   });
 
+  const incentiveProgress = calculateIncentiveSlabs(realOrders);
+  const todayEarnings = todayOrderPay + incentiveProgress.todayBonusEarned;
+  const weeklyEarnings = weeklyOrderPay + incentiveProgress.weeklyIncentiveBonuses;
+  const totalEarnings = totalOrderPay + incentiveProgress.totalIncentiveBonuses;
+
   let withdrawals: WithdrawalRecord[] = [];
-  const { data: wdRows, error: wdErr } = await supabase
-    .from("partner_withdrawals")
-    .select("*")
-    .eq("partner_id", partner.id)
-    .order("created_at", { ascending: false })
-    .limit(50);
+  const [{ data: wdRows, error: wdErr }, codWallet] = await Promise.all([
+    supabase
+      .from("partner_withdrawals")
+      .select("*")
+      .eq("partner_id", partner.id)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    computeCodWalletState(supabase, partner),
+  ]);
 
   if (!wdErr && wdRows) {
     withdrawals = (wdRows as WithdrawalRecord[]).map((w) => ({
@@ -156,9 +179,15 @@ export async function GET(request: Request) {
     .filter((w) => w.status !== "failed")
     .reduce((sum, w) => sum + Number(w.amount ?? 0), 0);
 
-  const availableBalance = Math.max(
+  const grossAvailableBeforeCod = Math.max(
     0,
     Math.round((totalEarnings - totalWithdrawn) * 100) / 100
+  );
+
+  // Weekly Payout Deduction: automatically deduct held COD cash from withdrawable earnings
+  const availableBalance = Math.max(
+    0,
+    Math.round((grossAvailableBeforeCod - codWallet.payableToCompany) * 100) / 100
   );
 
   const holderPlain = decryptBankValue(partner.bank_account_holder);
@@ -176,6 +205,7 @@ export async function GET(request: Request) {
     totalEarnings,
     totalDeliveries: realOrders.length,
     totalWithdrawn,
+    grossAvailableBeforeCod,
     availableBalance,
     bankConfigured,
     bankSummary: bankConfigured
@@ -189,6 +219,9 @@ export async function GET(request: Request) {
       : null,
     breakdown,
     withdrawals,
+    codWallet,
+    rateCard: RATE_CARD,
+    incentiveProgress,
   };
 
   return NextResponse.json(summary);

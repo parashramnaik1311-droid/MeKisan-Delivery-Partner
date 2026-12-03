@@ -7,13 +7,16 @@ import {
   Award,
   CalendarDays,
   CheckCircle2,
+  Flame,
   IndianRupee,
   Landmark,
   Loader2,
+  Route,
   TrendingUp,
   Wallet,
 } from "lucide-react";
 import { MobileShell } from "@/components/MobileShell";
+import { CodWalletSettlementCard } from "@/components/CodWalletSettlementCard";
 import { useApp } from "@/components/AppProvider";
 import type { EarningsSummary } from "@/lib/types";
 
@@ -46,7 +49,7 @@ export default function EarningsPage() {
 
   const loadEarnings = useCallback(async () => {
     if (!partner) return;
-    const cacheKey = `mekisan_earnings_cache_v1_${partner.id}`;
+    const cacheKey = `mekisan_earnings_cache_v2_${partner.id}`;
     let hasCache = false;
     try {
       const cached = localStorage.getItem(cacheKey);
@@ -109,9 +112,11 @@ export default function EarningsPage() {
       }
 
       setWithdrawAmount("");
+      const deductedMsg =
+        data.deductedCodAmount > 0 ? ` • COD Deducted: ₹${data.deductedCodAmount}` : "";
       showToast({
         title: t.appName,
-        body: `${t.withdrawSuccess} (${data.withdrawal?.reference_id || ""})`,
+        body: `${t.withdrawSuccess} (${data.withdrawal?.reference_id || ""}${deductedMsg})`,
         type: "info",
       });
       await loadEarnings();
@@ -121,6 +126,10 @@ export default function EarningsPage() {
   };
 
   const availableBalance = summary?.availableBalance ?? 0;
+  const payableCod = summary?.codWallet?.payableToCompany ?? 0;
+  const grossAvailable = summary?.grossAvailableBeforeCod ?? availableBalance;
+  const rateCard = summary?.rateCard;
+  const inc = summary?.incentiveProgress;
 
   return (
     <MobileShell>
@@ -147,19 +156,31 @@ export default function EarningsPage() {
               </div>
             </div>
 
+            {payableCod > 0 && (
+              <div className="rounded-xl bg-black/20 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                <span className="text-emerald-100">
+                  {t.grossEarnedLabel}: <strong>₹{grossAvailable}</strong> − {t.codDeductedLabel}:{" "}
+                  <strong className="text-[#FDD835]">₹{payableCod}</strong>
+                </span>
+                <span className="font-black text-white">
+                  {t.netBankPayoutLabel}: ₹{availableBalance}
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/15 text-xs">
               <div>
-                <p className="text-[10px] text-emerald-100/80">{t.totalEarnings}</p>
+                <p className="text-[11px] text-emerald-100/80">{t.totalEarnings}</p>
                 <p className="font-black">₹{summary?.totalEarnings ?? 0}</p>
               </div>
               <div>
-                <p className="text-[10px] text-emerald-100/80">{t.totalWithdrawn}</p>
+                <p className="text-[11px] text-emerald-100/80">{t.totalWithdrawn}</p>
                 <p className="font-black text-[#FDD835]">
                   ₹{summary?.totalWithdrawn ?? 0}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-[10px] text-emerald-100/80 flex items-center justify-end gap-1">
+                <p className="text-[11px] text-emerald-100/80 flex items-center justify-end gap-1">
                   <Award className="w-3 h-3 text-[#FDD835]" />
                   {t.completedCount}
                 </p>
@@ -168,7 +189,14 @@ export default function EarningsPage() {
             </div>
           </section>
 
-          {/* Bank Withdrawal Section */}
+          {/* Zomato-Style COD Floating Cash Wallet & Limit Settlement */}
+          <CodWalletSettlementCard
+            codWallet={summary?.codWallet}
+            partnerId={partner?.id}
+            onSettled={loadEarnings}
+          />
+
+          {/* Bank Withdrawal Section (with Weekly COD Auto-Deduction Formula) */}
           <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-200 dark:border-emerald-800 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -180,6 +208,19 @@ export default function EarningsPage() {
                 </h2>
               </div>
             </div>
+
+            {payableCod > 0 && (
+              <div className="rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 p-3 text-xs space-y-1">
+                <p className="font-extrabold text-emerald-900 dark:text-[#FDD835]">
+                  {t.weeklyDeductionBannerTitle}
+                </p>
+                <p className="text-emerald-800 dark:text-emerald-200 leading-relaxed">
+                  {t.grossEarnedLabel} (<strong>₹{grossAvailable}</strong>) − {t.codDeductedLabel}{" "}
+                  (<strong>₹{payableCod}</strong>) = {t.netBankPayoutLabel}{" "}
+                  <strong>₹{availableBalance}</strong>
+                </p>
+              </div>
+            )}
 
             {!summary?.bankConfigured ? (
               <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3 space-y-2">
@@ -303,6 +344,101 @@ export default function EarningsPage() {
             </div>
           </section>
 
+          {/* Daily Incentive Slabs + Zomato/Swiggy Style Rate Card */}
+          <section className="rounded-[24px] bg-white dark:bg-[#102016] p-4 border border-emerald-200 dark:border-emerald-800 shadow-sm space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-[#FDD835] flex items-center justify-center">
+                  <Flame className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    {t.incentivesProgressTitle}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {t.todayBonusEarnedLabel}: ₹{inc?.todayBonusEarned ?? 0}
+                  </p>
+                </div>
+              </div>
+              {inc?.nextDailyTargetOrders && (
+                <span className="px-2.5 py-1 rounded-full bg-[#FDD835] text-emerald-950 text-[11px] font-black shrink-0">
+                  {inc.todayOrders}/{inc.nextDailyTargetOrders} (+₹{inc.nextDailyTargetBonus})
+                </span>
+              )}
+            </div>
+
+            {rateCard && (
+              <>
+                {/* Daily Slab Chips */}
+                <div className="grid grid-cols-4 gap-1.5">
+                  {rateCard.dailySlabs.map((slab) => {
+                    const hit = (inc?.todayOrders ?? 0) >= slab.orders;
+                    return (
+                      <div
+                        key={slab.orders}
+                        className={`rounded-xl p-2 text-center border ${
+                          hit
+                            ? "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-slate-50 dark:bg-[#0a160f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-emerald-900"
+                        }`}
+                      >
+                        <p className="text-[11px] font-bold">{slab.orders} Orders</p>
+                        <p className="text-xs font-black mt-0.5">+₹{slab.bonus}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Transparent 3-Part Rate Card */}
+                <div className="pt-2 border-t border-slate-200/70 dark:border-emerald-900/50 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <Route className="w-4 h-4 text-emerald-600" />
+                    <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      {t.rateCardTitle}
+                    </h3>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {t.rateCardSubtitle}
+                  </p>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
+                      <span className="font-bold text-slate-700 dark:text-slate-200">
+                        1. {t.basePayLabel}
+                      </span>
+                      <span className="font-black text-emerald-700 dark:text-[#FDD835]">
+                        ₹{rateCard.basePay} (0–{rateCard.baseDistanceKm} km)
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
+                      <span className="font-bold text-slate-700 dark:text-slate-200">
+                        2. {t.longDistancePayLabel}
+                      </span>
+                      <span className="font-black text-emerald-700 dark:text-[#FDD835]">
+                        +₹{rateCard.extraPerKm} / km
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
+                      <span className="font-bold text-slate-700 dark:text-slate-200">
+                        3. {t.surgePayLabel}
+                      </span>
+                      <span className="font-black text-emerald-700 dark:text-[#FDD835]">
+                        +₹{rateCard.peakSurgePay} – ₹{rateCard.rainSurgePay}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2">
+                      <span className="font-bold text-slate-700 dark:text-slate-200">
+                        4. {t.weeklySlabsLabel}
+                      </span>
+                      <span className="font-black text-emerald-700 dark:text-[#FDD835]">
+                        {rateCard.weeklySlabs.map((w) => `${w.orders}→₹${w.bonus}`).join(" • ")}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+
           {/* Bank Withdrawal History */}
           <section className="space-y-2.5">
             <h2 className="text-sm font-extrabold text-slate-900 dark:text-white px-1">
@@ -327,7 +463,7 @@ export default function EarningsPage() {
                         {wd.bank_name || "Bank"}{" "}
                         {maskAccountNumber(wd.bank_account_number)} • {wd.bank_ifsc}
                       </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
+                      <p className="text-[11px] text-slate-400 mt-0.5">
                         {formatDate(wd.transferred_at || wd.created_at)}
                       </p>
                     </div>
@@ -335,7 +471,7 @@ export default function EarningsPage() {
                       <span className="block text-sm font-black text-emerald-700 dark:text-[#FDD835]">
                         ₹{wd.amount}
                       </span>
-                      <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[9px] font-extrabold uppercase">
+                      <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[10px] font-extrabold uppercase">
                         {wd.status}
                       </span>
                     </div>
@@ -357,34 +493,52 @@ export default function EarningsPage() {
               </div>
             ) : (
               <div className="space-y-2.5">
-                {summary.breakdown.map((item) => (
-                  <div
-                    key={item.id}
-                    className="rounded-[20px] bg-white dark:bg-[#102016] p-3.5 border border-emerald-100 dark:border-emerald-900/60 shadow-sm flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                        <CheckCircle2 className="w-4 h-4" />
+                {summary.breakdown.map((item) => {
+                  const pb = item.payout_breakdown;
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-[20px] bg-white dark:bg-[#102016] p-3.5 border border-emerald-100 dark:border-emerald-900/60 shadow-sm flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                          <CheckCircle2 className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                              {item.order_code || item.id.slice(0, 8)} •{" "}
+                              {item.farmer_name || "Farmer"}
+                            </p>
+                            {item.payment_method === "cash" && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                                COD CASH ₹{item.total_amount}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {[item.shop_name, item.village].filter(Boolean).join(" → ")}
+                          </p>
+                          {pb && (
+                            <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                              {pb.total_trip_km} km ({pb.first_mile_km}+{pb.last_mile_km}) • Base ₹
+                              {pb.base_pay}
+                              {pb.long_distance_pay > 0 ? ` + Dist ₹${pb.long_distance_pay}` : ""}
+                              {pb.surge_pay > 0 ? ` + Surge ₹${pb.surge_pay}` : ""}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            {formatDate(item.delivered_at || item.updated_at)}
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
-                          {item.order_code || item.id.slice(0, 8)} •{" "}
-                          {item.farmer_name || "Farmer"}
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {[item.shop_name, item.village].filter(Boolean).join(" → ")}
-                        </p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {formatDate(item.delivered_at || item.updated_at)}
-                        </p>
-                      </div>
-                    </div>
 
-                    <span className="px-3 py-1 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black shrink-0">
-                      +₹{item.delivery_fee}
-                    </span>
-                  </div>
-                ))}
+                      <span className="px-3 py-1 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black shrink-0">
+                        +₹{item.delivery_fee}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>

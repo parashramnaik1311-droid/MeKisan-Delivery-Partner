@@ -76,6 +76,25 @@ export function IncomingOrderAlertModal({
           {/* Direction-Wise Pickup -> Delivery Map */}
           <DirectionRouteMap order={order} />
 
+          {/* Rate Card Payout Breakdown */}
+          {order.payout_breakdown && (
+            <div className="rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 p-3 text-xs space-y-1">
+              <div className="flex items-center justify-between font-extrabold text-emerald-900 dark:text-[#FDD835]">
+                <span>{t.firstPlusLastMileLabel}: {order.payout_breakdown.total_trip_km} km</span>
+                <span>+₹{order.payout_breakdown.total_payout}</span>
+              </div>
+              <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
+                Base (0–5 km): ₹{order.payout_breakdown.base_pay}
+                {order.payout_breakdown.long_distance_pay > 0
+                  ? ` • Long Dist (${order.payout_breakdown.extra_km} km): +₹${order.payout_breakdown.long_distance_pay}`
+                  : ""}
+                {order.payout_breakdown.surge_pay > 0
+                  ? ` • ${order.payout_breakdown.surge_label}: +₹${order.payout_breakdown.surge_pay}`
+                  : ""}
+              </p>
+            </div>
+          )}
+
           {/* Order Items & Amount Details (directly above slider) */}
           <div className="rounded-2xl bg-slate-50 dark:bg-[#0a160f] border border-slate-200/80 dark:border-emerald-800/70 p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">

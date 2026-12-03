@@ -157,6 +157,35 @@ type Dict = {
   orderAlreadyClaimed: string;
   activeOrderExists: string;
   invalidOtp: string;
+  codWalletTitle: string;
+  payableToCompanyLabel: string;
+  codLimitLabel: string;
+  codCashSettledLabel: string;
+  codLimitExceededTitle: string;
+  codLimitExceededDesc: string;
+  settleCodOnlineBtn: string;
+  payFullCodBtn: string;
+  codSettleUpiTitle: string;
+  codSettleNetBankingTitle: string;
+  codSettleBillDeskTitle: string;
+  confirmCodSettlementBtn: string;
+  codSettledSuccessToast: string;
+  codSettlementHistoryTitle: string;
+  weeklyDeductionBannerTitle: string;
+  grossEarnedLabel: string;
+  codDeductedLabel: string;
+  netBankPayoutLabel: string;
+  rateCardTitle: string;
+  rateCardSubtitle: string;
+  basePayLabel: string;
+  longDistancePayLabel: string;
+  surgePayLabel: string;
+  dailySlabsLabel: string;
+  weeklySlabsLabel: string;
+  firstPlusLastMileLabel: string;
+  incentivesProgressTitle: string;
+  todayBonusEarnedLabel: string;
+  nextSlabTargetLabel: string;
 };
 
 export const TRANSLATIONS: Record<Lang, Dict> = {
@@ -324,6 +353,36 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     orderAlreadyClaimed: "ही ऑर्डर आधीच दुसऱ्या पार्टनरने घेतली आहे.",
     activeOrderExists: "आधी तुमची सध्याची डिलिव्हरी पूर्ण करा.",
     invalidOtp: "चुकीचा OTP. कृपया शेतकऱ्याकडून तपासा.",
+    codWalletTitle: "COD कॅश वॉलेट (कंपनीकडे देणे)",
+    payableToCompanyLabel: "MeKisan ला द्यायची रक्कम",
+    codLimitLabel: "कॅश लिमिट",
+    codCashSettledLabel: "जमा केलेली रोख",
+    codLimitExceededTitle: "COD कॅश लिमिट पूर्ण झाली — नवीन ऑर्डर्स बंद!",
+    codLimitExceededDesc:
+      "नवीन ऑर्डर्स सुरू करण्यासाठी खालील UPI, नेट बँकिंग किंवा BillDesk द्वारे थकीत कॅश त्वरित भरा.",
+    settleCodOnlineBtn: "ऑनलाइन पैसे जमा करा",
+    payFullCodBtn: "संपूर्ण रक्कम भरा",
+    codSettleUpiTitle: "UPI (GPay / PhonePe / Paytm)",
+    codSettleNetBankingTitle: "नेट बँकिंग / डेबिट कार्ड",
+    codSettleBillDeskTitle: "BillDesk / Airtel-Jio Payments Bank",
+    confirmCodSettlementBtn: "पेमेंट पूर्ण करा व सेटल करा ✓",
+    codSettledSuccessToast: "COD रोख यशस्वीरित्या जमा झाली! नवीन ऑर्डर्स सुरू आहेत.",
+    codSettlementHistoryTitle: "COD सेटलमेंट इतिहास",
+    weeklyDeductionBannerTitle: "साप्ताहिक पे-आउट ऑटो-कपात नियम",
+    grossEarnedLabel: "एकूण कमाई",
+    codDeductedLabel: "COD कॅश वजा",
+    netBankPayoutLabel: "निव्वळ बँक पेमेंट",
+    rateCardTitle: "मीकिसान पार्टनर रेट कार्ड",
+    rateCardSubtitle: "बेस पे + लांब अंतर (फर्स्ट + लास्ट माईल) + सर्ज व इन्सेंटिव्ह",
+    basePayLabel: "बेस पे (पहिले ५ किमी)",
+    longDistancePayLabel: "लांब अंतर पे (५ किमी नंतर)",
+    surgePayLabel: "सर्ज / रात्री / पाऊस बोनस",
+    dailySlabsLabel: "दैनिक ऑर्डर टप्पे (Daily Slabs)",
+    weeklySlabsLabel: "साप्ताहिक ऑर्डर बोनस",
+    firstPlusLastMileLabel: "एकूण प्रवास (दुकान + शेतकरी)",
+    incentivesProgressTitle: "आजचे इन्सेंटिव्ह व स्लॅब प्रगती",
+    todayBonusEarnedLabel: "आजचा मिळालेला बोनस",
+    nextSlabTargetLabel: "पुढील टप्पा",
   },
   hi: {
     appName: "मीकिसान डिलीवरी",
@@ -489,6 +548,36 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     orderAlreadyClaimed: "यह ऑर्डर पहले ही किसी अन्य पार्टनर द्वारा लिया जा चुका है।",
     activeOrderExists: "पहले अपनी मौजूदा डिलीवरी पूरी करें।",
     invalidOtp: "गलत OTP। कृपया किसान से जांचें।",
+    codWalletTitle: "COD कैश वॉलेट (कंपनी को देय)",
+    payableToCompanyLabel: "MeKisan को देने वाले पैसे",
+    codLimitLabel: "कैश लिमिट",
+    codCashSettledLabel: "सेटल किया गया कैश",
+    codLimitExceededTitle: "COD कैश लिमिट पूरी हो गई — नए ऑर्डर बंद!",
+    codLimitExceededDesc:
+      "नए ऑर्डर दोबारा शुरू करने के लिए UPI, नेट बैंकिंग या BillDesk से कैश तुरंत जमा करें।",
+    settleCodOnlineBtn: "ऑनलाइन पैसे जमा करें",
+    payFullCodBtn: "पूरी राशि भरें",
+    codSettleUpiTitle: "UPI (GPay / PhonePe / Paytm)",
+    codSettleNetBankingTitle: "नेट बैंकिंग / डेबिट कार्ड",
+    codSettleBillDeskTitle: "BillDesk / Airtel-Jio Payments Bank",
+    confirmCodSettlementBtn: "भुगतान पूरा करें और सेटल करें ✓",
+    codSettledSuccessToast: "COD कैश सफलतापूर्वक सेटल हो गया! नए ऑर्डर चालू हैं।",
+    codSettlementHistoryTitle: "COD सेटलमेंट इतिहास",
+    weeklyDeductionBannerTitle: "वीकली पे-आउट से ऑटो-कटौती",
+    grossEarnedLabel: "कुल कमाई",
+    codDeductedLabel: "COD कैश कटौती",
+    netBankPayoutLabel: "नेट बैंक भुगतान",
+    rateCardTitle: "मीकिसान पार्टनर रेट कार्ड",
+    rateCardSubtitle: "बेस पे + लंबी दूरी (फर्स्ट + लास्ट माइल) + सर्ज और इंसेंटिव",
+    basePayLabel: "बेस पे (पहले 5 किमी)",
+    longDistancePayLabel: "लंबी दूरी पे (5 किमी के बाद)",
+    surgePayLabel: "सर्ज / नाइट / बारिश बोनस",
+    dailySlabsLabel: "दैनिक ऑर्डर स्लैब (Daily Slabs)",
+    weeklySlabsLabel: "साप्ताहिक ऑर्डर बोनस",
+    firstPlusLastMileLabel: "कुल दूरी (दुकान + किसान)",
+    incentivesProgressTitle: "आज का इंसेंटिव व स्लैब टारगेट",
+    todayBonusEarnedLabel: "आज मिला बोनस",
+    nextSlabTargetLabel: "अगला लक्ष्य",
   },
   en: {
     appName: "MeKisan Delivery",
@@ -654,5 +743,35 @@ export const TRANSLATIONS: Record<Lang, Dict> = {
     orderAlreadyClaimed: "This order was already claimed by another partner.",
     activeOrderExists: "Please complete your active delivery first.",
     invalidOtp: "Incorrect OTP. Please verify with the farmer.",
+    codWalletTitle: "COD Cash Wallet (Payable to MeKisan)",
+    payableToCompanyLabel: "Payable to MeKisan",
+    codLimitLabel: "Cash Limit",
+    codCashSettledLabel: "Total Settled",
+    codLimitExceededTitle: "COD Limit Reached — New Orders Paused!",
+    codLimitExceededDesc:
+      "Clear your floating COD cash via UPI, Net Banking, or BillDesk below to resume getting new orders immediately.",
+    settleCodOnlineBtn: "Settle COD Cash Online",
+    payFullCodBtn: "Pay Full Payable",
+    codSettleUpiTitle: "UPI (GPay / PhonePe / Paytm)",
+    codSettleNetBankingTitle: "Net Banking / Debit Card",
+    codSettleBillDeskTitle: "BillDesk / Airtel-Jio Payments Bank",
+    confirmCodSettlementBtn: "Confirm Payment & Settle ✓",
+    codSettledSuccessToast: "COD cash settled! New orders are unlocked.",
+    codSettlementHistoryTitle: "COD Settlement History",
+    weeklyDeductionBannerTitle: "Weekly Payout Auto-Deduction",
+    grossEarnedLabel: "Total Earned",
+    codDeductedLabel: "COD Cash Deducted",
+    netBankPayoutLabel: "Net Bank Payout",
+    rateCardTitle: "MeKisan Partner Rate Card",
+    rateCardSubtitle: "Base Pay + Long Distance (First + Last Mile) + Surge & Slabs",
+    basePayLabel: "Base Pay (First 5 km)",
+    longDistancePayLabel: "Long Distance Pay (>5 km)",
+    surgePayLabel: "Surge / Night / Rain Pay",
+    dailySlabsLabel: "Daily Order Slabs",
+    weeklySlabsLabel: "Weekly Order Bonus",
+    firstPlusLastMileLabel: "Total Trip (First + Last Mile)",
+    incentivesProgressTitle: "Daily Incentives & Slab Progress",
+    todayBonusEarnedLabel: "Today's Bonus Earned",
+    nextSlabTargetLabel: "Next Target",
   },
 };

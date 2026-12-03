@@ -3,6 +3,11 @@ import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/s
 import { haversineKm, haversineMeters } from "@/lib/geo";
 import { sanitizePartnerForClient } from "@/lib/crypto";
 import { COMPANY_UPI_ID } from "@/lib/company";
+import {
+  calculateIncentiveSlabs,
+  calculatePartnerPayout,
+  computeCodWalletState,
+} from "@/lib/payoutAndCod";
 import type {
   AgroShop,
   DeliveryOrder,
@@ -45,6 +50,12 @@ interface RawOrderRow {
   buyer_lat?: number | null;
   buyer_lng?: number | null;
   distance_km?: number | null;
+  partner_base_pay?: number | null;
+  partner_distance_pay?: number | null;
+  partner_surge_pay?: number | null;
+  partner_first_mile_km?: number | null;
+  partner_last_mile_km?: number | null;
+  partner_total_payout?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -211,8 +222,27 @@ async function enrichOrders(
     const memPaid = dispatchMem.paidOrders.has(row.id) || events.some((e) => e.status === "payment_collected");
     const rawFee =
       typeof row.delivery_fee === "number" ? row.delivery_fee : Number(row.delivery_fee ?? 20);
+    const payoutBreakdown = calculatePartnerPayout({
+      partnerLat,
+      partnerLng,
+      shopLat: shop?.lat,
+      shopLng: shop?.lng,
+      buyerLat: row.buyer_lat,
+      buyerLng: row.buyer_lng,
+      orderDistanceKm: row.distance_km,
+      legacyDeliveryFee: rawFee,
+      createdAt: row.created_at,
+      storedBreakdown: {
+        partner_base_pay: row.partner_base_pay,
+        partner_distance_pay: row.partner_distance_pay,
+        partner_surge_pay: row.partner_surge_pay,
+        partner_first_mile_km: row.partner_first_mile_km,
+        partner_last_mile_km: row.partner_last_mile_km,
+        partner_total_payout: row.partner_total_payout,
+      },
+    });
     const companyFee = Math.round(rawFee * 0.25);
-    const partnerEarning = Math.max(0, rawFee - companyFee);
+    const partnerEarning = payoutBreakdown.total_payout;
 
     return {
       ...row,
@@ -220,6 +250,7 @@ async function enrichOrders(
       delivery_fee: rawFee,
       company_fee: companyFee,
       partner_earning: partnerEarning,
+      payout_breakdown: payoutBreakdown,
       total_amount:
         typeof row.total_amount === "number"
           ? row.total_amount
@@ -494,15 +525,18 @@ export async function GET(request: Request) {
       row.delivery_status !== "delivered"
   );
 
-  // 3. Today's stats for this partner
+  // 3. Today's stats for this partner + COD Floating Cash Wallet
   const todayStartIso = getTodayStartIstIso();
-  const { data: todayRows } = await supabase
-    .from("orders")
-    .select("id, order_code, delivery_fee, delivered_at, updated_at")
-    .eq("delivery_mode", "delivery")
-    .eq("delivery_partner_id", p.id)
-    .or("delivery_status.eq.delivered,status.eq.delivered")
-    .gte("updated_at", todayStartIso);
+  const [{ data: todayRows }, codWallet] = await Promise.all([
+    supabase
+      .from("orders")
+      .select("*")
+      .eq("delivery_mode", "delivery")
+      .eq("delivery_partner_id", p.id)
+      .or("delivery_status.eq.delivered,status.eq.delivered")
+      .gte("updated_at", todayStartIso),
+    computeCodWalletState(supabase, p),
+  ]);
 
   const validTodayRows = (todayRows ?? []).filter((row) => {
     if (!isRealOrder(row)) return false;
@@ -510,12 +544,22 @@ export async function GET(request: Request) {
     return refTime >= todayStartIso;
   });
 
+  const enrichedTodayRows = await enrichOrders(
+    supabase,
+    validTodayRows as RawOrderRow[],
+    p.lat,
+    p.lng,
+    false
+  );
+  const todaySlabStats = calculateIncentiveSlabs(enrichedTodayRows);
+  const todayOrderPay = enrichedTodayRows.reduce(
+    (sum, r) => sum + Number(r.partner_earning ?? 0),
+    0
+  );
+
   const todayStats = {
-    deliveries: validTodayRows.length,
-    earnings: validTodayRows.reduce((sum, row) => {
-      const rawFee = Number(row.delivery_fee ?? 20);
-      return sum + Math.max(0, rawFee - Math.round(rawFee * 0.25));
-    }, 0),
+    deliveries: enrichedTodayRows.length,
+    earnings: todayOrderPay + todaySlabStats.todayBonusEarned,
   };
 
   // 4. Optional history list
@@ -573,10 +617,11 @@ export async function GET(request: Request) {
     false
   );
 
-  // Run Concentric Ring Dispatch (100m -> 200m -> 300m -> 500m -> 1km) + Background Ranking
-  const dispatchedOrders = p.is_online
-    ? await assignConcentricDispatch(supabase, enrichedAvailableRaw, p)
-    : [];
+  // Run Concentric Ring Dispatch ONLY if online AND COD cash is under limit
+  const dispatchedOrders =
+    p.is_online && !codWallet.isLimitExceeded
+      ? await assignConcentricDispatch(supabase, enrichedAvailableRaw, p)
+      : [];
 
   dispatchedOrders.sort((a, b) => {
     if (a.distance_km !== null && b.distance_km !== null) {
@@ -597,6 +642,7 @@ export async function GET(request: Request) {
     waitingAvailableCount: availRows.length,
     historyOrders,
     todayStats,
+    codWallet,
   });
 }
 
@@ -760,6 +806,18 @@ export async function PATCH(request: Request) {
   }
 
   if (action === "accept") {
+    const codWalletCheck = await computeCodWalletState(supabase, p);
+    if (codWalletCheck.isLimitExceeded) {
+      return jsonNoStore(
+        {
+          error: `COD Cash Limit reached (₹${codWalletCheck.payableToCompany} / ₹${codWalletCheck.codCashLimit}). Please settle COD cash online to receive new orders.`,
+          code: "COD_LIMIT_EXCEEDED",
+          codWallet: codWalletCheck,
+        },
+        { status: 403 }
+      );
+    }
+
     const primaryClaim = {
       delivery_partner_id: p.id,
       delivery_status: "assigned",
@@ -1041,7 +1099,8 @@ export async function PATCH(request: Request) {
       p.lng,
       true
     );
-    return jsonNoStore({ order: enriched[0] });
+    const updatedWallet = await computeCodWalletState(supabase, p);
+    return jsonNoStore({ order: enriched[0], codWallet: updatedWallet });
   }
 
   if (action === "deliver") {
@@ -1118,7 +1177,29 @@ export async function PATCH(request: Request) {
       p.lng,
       true
     );
-    return jsonNoStore({ order: enriched[0] ?? null });
+    const completedOrder = enriched[0] ?? null;
+
+    if (completedOrder?.payout_breakdown && delivered) {
+      const pb = completedOrder.payout_breakdown;
+      try {
+        await safeUpdateOrder(
+          supabase,
+          orderId,
+          {
+            partner_base_pay: pb.base_pay,
+            partner_distance_pay: pb.long_distance_pay,
+            partner_surge_pay: pb.surge_pay,
+            partner_first_mile_km: pb.first_mile_km,
+            partner_last_mile_km: pb.last_mile_km,
+            partner_total_payout: pb.total_payout,
+          },
+          { updated_at: nowIso }
+        );
+      } catch {}
+    }
+
+    const updatedWallet = await computeCodWalletState(supabase, p);
+    return jsonNoStore({ order: completedOrder, codWallet: updatedWallet });
   }
 
   if (action === "update_status") {
