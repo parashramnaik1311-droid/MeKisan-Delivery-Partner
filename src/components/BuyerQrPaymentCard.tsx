@@ -98,7 +98,7 @@ export function BuyerQrPaymentCard({
         if (!already) {
           showToast({
             title: "Payment Received ✓",
-            body: "ग्राहकाचे पेमेंट Me-Kisan OS कंपनी खात्यात जमा झाले आहे! आता ऑर्डर Delivered अपडेट करा.",
+            body: "ग्राहकाचे पेमेंट Mi-Kisan OS कंपनी खात्यात जमा झाले आहे! आता ऑर्डर Delivered अपडेट करा.",
             type: "info",
           });
         }
@@ -371,11 +371,8 @@ export function BuyerQrPaymentCard({
           </div>
           <div>
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white leading-tight">
-              Me-Kisan OS • Razorpay Dynamic UPI QR
+              Mi-Kisan OS
             </h3>
-            <p className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
-              Single-use fixed amount • Direct to Company Account
-            </p>
           </div>
         </div>
         {onClose && (
@@ -445,7 +442,7 @@ export function BuyerQrPaymentCard({
               <QrCode className="w-4 h-4" />
             )}
             <span>
-              {qrImageUrl ? "Refresh / View Razorpay QR" : "Generate Razorpay UPI QR"}
+              {qrImageUrl ? "Refresh QR" : "Generate QR"}
             </span>
           </button>
         )}
@@ -461,7 +458,7 @@ export function BuyerQrPaymentCard({
                 Payment Received in Company Account ✓
               </p>
               <p className="text-[11px] font-semibold text-emerald-100">
-                रक्कम Me-Kisan OS कंपनी खात्यात यशस्वीरीत्या जमा झाली! आता ऑर्डर Delivered अपडेट करा.
+                रक्कम Mi-Kisan OS कंपनी खात्यात यशस्वीरीत्या जमा झाली! आता ऑर्डर Delivered अपडेट करा.
               </p>
             </div>
           </div>
@@ -478,7 +475,7 @@ export function BuyerQrPaymentCard({
           <div className="w-full flex items-center justify-between text-[11px] font-black text-emerald-900 dark:text-emerald-200">
             <span className="inline-flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-[#FDD835]" />
-              Me-Kisan OS Official UPI
+              Mi-Kisan OS
             </span>
             {qrExpiresAt && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200 font-mono text-[10px]">
@@ -492,7 +489,7 @@ export function BuyerQrPaymentCard({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={qrImageUrl}
-              alt={`Me-Kisan OS Razorpay UPI QR for ₹${amountDisplay}`}
+              alt={`Mi-Kisan OS UPI QR for ₹${amountDisplay}`}
               className="w-52 h-52 object-contain rounded-xl"
             />
           </div>
@@ -504,14 +501,11 @@ export function BuyerQrPaymentCard({
             <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
               Scan using PhonePe / Google Pay / Paytm / BHIM
             </p>
-            <p className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-              Fixed amount locked • Auto-confirms once paid
-            </p>
           </div>
 
           <div className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3 py-2 text-[11px] font-bold text-amber-900 dark:text-amber-200">
             <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-            <span>Waiting for real-time Razorpay confirmation...</span>
+            <span>Waiting for payment confirmation...</span>
           </div>
 
           <div className="w-full flex gap-2">

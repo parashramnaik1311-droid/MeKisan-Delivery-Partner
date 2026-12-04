@@ -228,7 +228,7 @@ export function ActiveDeliveryCard({
           setQrPaidJustNow(true);
           showToast({
             title: "Payment Received ✓",
-            body: "रक्कम Me-Kisan OS कंपनी खात्यात जमा झाली आहे! आता Drop-off फोटो अपलोड करून Delivered अपडेट करा.",
+            body: "रक्कम Mi-Kisan OS कंपनी खात्यात जमा झाली आहे! आता Drop-off फोटो अपलोड करून Delivered अपडेट करा.",
             type: "info",
           });
         }
@@ -927,10 +927,16 @@ export function ActiveDeliveryCard({
           <button
             type="button"
             onClick={() => setShowQrModal((prev) => !prev)}
-            className="w-full mt-2.5 py-2.5 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
+            className="w-full mt-2.5 px-3 py-2 rounded-xl bg-white dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 text-xs font-extrabold flex items-center justify-between gap-2 shadow-sm"
           >
-            <QrCode className="w-4 h-4" />
-            <span>{t.collectPayment}</span>
+            <span className="flex items-center gap-1.5 text-slate-900 dark:text-white truncate">
+              <QrCode className="w-4 h-4 text-emerald-700 dark:text-[#FDD835] shrink-0" />
+              <span className="truncate">{t.collectPayment}</span>
+            </span>
+            <span className="px-2.5 py-1.5 rounded-lg bg-[#FDD835] text-emerald-950 text-[11px] font-black shrink-0 flex items-center gap-1">
+              <QrCode className="w-3 h-3" />
+              <span>Generate QR</span>
+            </span>
           </button>
 
           {showQrModal && (
@@ -1066,7 +1072,7 @@ export function ActiveDeliveryCard({
                           <div className="w-full flex items-center justify-between text-[11px] font-black text-emerald-900 dark:text-emerald-200">
                             <span className="inline-flex items-center gap-1">
                               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-[#FDD835]" />
-                              Me-Kisan OS Official Razorpay QR
+                              Mi-Kisan OS
                             </span>
                             {qrExpiresAt && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200 font-mono text-[10px]">
@@ -1085,14 +1091,14 @@ export function ActiveDeliveryCard({
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={qrUrl}
-                              alt="Me-Kisan OS Razorpay Dynamic UPI QR"
+                              alt="Mi-Kisan OS UPI QR"
                               className="w-48 h-48 rounded-xl object-contain"
                             />
                           </div>
 
                           <div className="text-center space-y-0.5">
                             <p className="text-sm font-black text-emerald-950 dark:text-white">
-                              ₹{Number(order.total_amount ?? 0).toFixed(2)} • Single-use Fixed UPI
+                              ₹{Number(order.total_amount ?? 0).toFixed(2)}
                             </p>
                             <p className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
                               ग्राहकाने स्कॅन करून पेमेंट केल्यास रक्कम थेट कंपनी खात्यात जमा होईल व मेसेज ऑटो-दिसेल
@@ -1101,7 +1107,7 @@ export function ActiveDeliveryCard({
 
                           <div className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3 py-1.5 text-[10.5px] font-bold text-amber-900 dark:text-amber-200">
                             <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                            <span>Waiting for live Razorpay confirmation...</span>
+                            <span>Waiting for payment confirmation...</span>
                           </div>
 
                           <button
@@ -1132,7 +1138,7 @@ export function ActiveDeliveryCard({
                                 पेमेंट कंपनी खात्यात जमा झाले ✓
                               </p>
                               <p className="text-[10px] font-semibold text-emerald-100 truncate">
-                                Payment Received in Me-Kisan OS Company Account
+                                Payment Received in Mi-Kisan OS Company Account
                                 {qrPaymentId ? ` • ${qrPaymentId}` : ""}
                               </p>
                             </div>

@@ -440,21 +440,22 @@ export default function RadarHomePage() {
           onClick={() => setShowQuickQr((prev) => !prev)}
           className="w-full rounded-[20px] bg-white dark:bg-[#102016] px-4 py-3 border border-emerald-200 dark:border-emerald-800 shadow-sm flex items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#FDD835] text-emerald-950 flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
               <QrCode className="w-5 h-5" />
             </div>
-            <div className="text-left">
-              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+            <div className="text-left min-w-0">
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
                 {t.collectPayment}
               </p>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                 {t.enterOrderNumber}
               </p>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-full mk-gradient text-white text-[10px] font-bold">
-            QR
+          <span className="px-3 py-2 rounded-xl bg-[#FDD835] text-emerald-950 text-xs font-black shadow-sm flex items-center gap-1 shrink-0">
+            <QrCode className="w-3.5 h-3.5" />
+            <span>Generate QR</span>
           </span>
         </button>
 
