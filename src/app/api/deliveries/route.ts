@@ -3,6 +3,7 @@ import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/s
 import { haversineKm, haversineMeters } from "@/lib/geo";
 import { sanitizePartnerForClient } from "@/lib/crypto";
 import { validateRiderOrderAssignment } from "@/lib/antiFraud";
+import { checkPartnerSuspension } from "@/lib/suspensionCheck";
 import {
   calculateIncentiveSlabs,
   calculatePartnerPayout,
@@ -749,6 +750,18 @@ export async function PATCH(request: Request) {
   }
 
   const p = partner as DeliveryPartner;
+  if (action !== "cancel") {
+    const susp = checkPartnerSuspension({
+      user,
+      partner: p as DeliveryPartner & {
+        fraud_strike_count?: number;
+        blocked_until?: string;
+        is_permanently_blocked?: boolean;
+        suspension_reason?: string;
+      },
+    });
+    if (susp.blocked) return susp.response!;
+  }
   const nowIso = new Date().toISOString();
   const partnerLat = typeof lat === "number" && Number.isFinite(lat) ? lat : p.lat;
   const partnerLng = typeof lng === "number" && Number.isFinite(lng) ? lng : p.lng;

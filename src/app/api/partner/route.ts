@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/server";
 import { encryptBankValue, sanitizePartnerForClient } from "@/lib/crypto";
 import { hashBankAccountNumber } from "@/lib/antiFraud";
+import { checkPartnerSuspension } from "@/lib/suspensionCheck";
 import type { DeliveryPartner, VehicleType } from "@/lib/types";
 
 const VALID_VEHICLES: VehicleType[] = ["bike", "scooter", "pickup", "tempo"];
@@ -434,6 +435,17 @@ export async function PATCH(request: Request) {
 
   if (typeof body.is_online === "boolean") {
     if (body.is_online) {
+      const susp = checkPartnerSuspension({
+        user,
+        partner: existingPartner as DeliveryPartner & {
+          fraud_strike_count?: number;
+          blocked_until?: string;
+          is_permanently_blocked?: boolean;
+          suspension_reason?: string;
+        },
+      });
+      if (susp.blocked) return susp.response!;
+
       // 1. Mandatory KYC & Admin Approval Gate
       const isKycVerified =
         String(existingPartner.kyc_status || "").toLowerCase() === "verified" &&
