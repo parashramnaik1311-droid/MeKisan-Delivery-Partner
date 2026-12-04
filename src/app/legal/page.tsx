@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Globe } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import { LegalContent } from "@/components/LegalContent";
@@ -8,19 +8,34 @@ import { LANG_LABELS } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
 
 export default function LegalPage() {
+  const router = useRouter();
   const { lang, setLang, t } = useApp();
+
+  const handleBack = () => {
+    if (
+      typeof window !== "undefined" &&
+      window.history.length > 1 &&
+      document.referrer.startsWith(window.location.origin)
+    ) {
+      router.back();
+      return;
+    }
+    router.push("/profile");
+  };
 
   return (
     <div className="min-h-screen bg-[var(--background)] px-4 py-5">
       <div className="max-w-md mx-auto space-y-4">
         <header className="rounded-[24px] mk-gradient p-4 text-white shadow-lg flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <Link
-              href="/"
+            <button
+              type="button"
+              onClick={handleBack}
+              aria-label="Back"
               className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25"
             >
               <ArrowLeft className="w-4 h-4" />
-            </Link>
+            </button>
             <div>
               <h1 className="text-sm font-extrabold">{t.appName}</h1>
               <p className="text-[11px] text-emerald-100">

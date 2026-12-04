@@ -122,17 +122,60 @@ export default function ProfilePage() {
     }
   }, [authFetch, partner]);
 
+  const validPanels: ReadonlyArray<Exclude<ActiveProfilePanel, null>> = [
+    "edit",
+    "incentives",
+    "notifications",
+    "refer",
+    "help",
+  ];
+
+  const openPanel = (panel: Exclude<ActiveProfilePanel, null>) => {
+    setActivePanel(panel);
+    if (typeof window !== "undefined") {
+      const current = new URLSearchParams(window.location.search).get("panel");
+      if (current !== panel) {
+        window.history.pushState({ profilePanel: panel }, "", `/profile?panel=${panel}`);
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const closePanel = () => {
+    if (
+      typeof window !== "undefined" &&
+      (window.history.state as { profilePanel?: string } | null)?.profilePanel
+    ) {
+      window.history.back();
+      return;
+    }
+    setActivePanel(null);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", "/profile");
+    }
+  };
+
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const sp = new URLSearchParams(window.location.search);
-    if (sp.get("panel") === "edit") {
-      setActivePanel("edit");
-      if (sp.get("section") === "bank") {
-        window.setTimeout(() => {
-          document.getElementById("bank-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
-        }, 120);
+    const syncPanelFromUrl = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const panelParam = sp.get("panel") as Exclude<ActiveProfilePanel, null> | null;
+      if (panelParam && validPanels.includes(panelParam)) {
+        setActivePanel(panelParam);
+        if (panelParam === "edit" && sp.get("section") === "bank") {
+          window.setTimeout(() => {
+            document.getElementById("bank-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }, 120);
+        }
+      } else {
+        setActivePanel(null);
       }
-    }
+    };
+
+    syncPanelFromUrl();
+    window.addEventListener("popstate", syncPanelFromUrl);
+    return () => window.removeEventListener("popstate", syncPanelFromUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -207,7 +250,7 @@ export default function ProfilePage() {
       }
       setDocErrors({});
       setPartner(data.partner);
-      setActivePanel(null);
+      closePanel();
       showToast({
         title: t.appName,
         body: t.profileUpdated,
@@ -287,7 +330,7 @@ export default function ProfilePage() {
       {activePanel !== null && (
         <button
           type="button"
-          onClick={() => setActivePanel(null)}
+          onClick={closePanel}
           className="inline-flex items-center gap-2 rounded-full bg-white dark:bg-[#102016] border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 text-xs font-extrabold text-emerald-800 dark:text-[#FDD835] shadow-sm"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -302,7 +345,7 @@ export default function ProfilePage() {
             {/* 1. Edit Partner & Vehicle Info */}
             <button
               type="button"
-              onClick={() => setActivePanel("edit")}
+              onClick={() => openPanel("edit")}
               className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
             >
               <span className="flex items-center gap-3 min-w-0">
@@ -319,7 +362,7 @@ export default function ProfilePage() {
             {/* 2. Daily Incentives, Order Slabs & Rate Card (Moved from Earnings) */}
             <button
               type="button"
-              onClick={() => setActivePanel("incentives")}
+              onClick={() => openPanel("incentives")}
               className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
             >
               <span className="flex items-center gap-3 min-w-0">
@@ -343,7 +386,7 @@ export default function ProfilePage() {
             {/* 3. Live Order Notifications (Clean Row + Arrow -> ON/OFF) */}
             <button
               type="button"
-              onClick={() => setActivePanel("notifications")}
+              onClick={() => openPanel("notifications")}
               className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
             >
               <span className="flex items-center gap-3 min-w-0">
@@ -375,7 +418,7 @@ export default function ProfilePage() {
             {/* 4. Refer & Earn */}
             <button
               type="button"
-              onClick={() => setActivePanel("refer")}
+              onClick={() => openPanel("refer")}
               className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
             >
               <span className="flex items-center gap-3 min-w-0">
@@ -392,7 +435,7 @@ export default function ProfilePage() {
             {/* 5. Help & Support */}
             <button
               type="button"
-              onClick={() => setActivePanel("help")}
+              onClick={() => openPanel("help")}
               className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30"
             >
               <span className="flex items-center gap-3 min-w-0">
