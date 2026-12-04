@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   CreditCard,
   IndianRupee,
+  Landmark,
   Loader2,
   ShieldCheck,
 } from "lucide-react";
@@ -20,6 +21,15 @@ interface CodWalletSettlementCardProps {
   partnerId?: string;
   onSettled: () => void | Promise<void>;
 }
+
+const NET_BANKING_BANKS = [
+  "State Bank of India (SBI)",
+  "HDFC Bank Net Banking",
+  "ICICI Bank Net Banking",
+  "Axis Bank Net Banking",
+  "Bank of Maharashtra",
+  "Kotak Mahindra Bank",
+] as const;
 
 const BILLDESK_OPTIONS = [
   "BillDesk Instant Gateway",
@@ -40,14 +50,12 @@ export function CodWalletSettlementCard({
   const usagePct = codWallet?.limitUsagePct ?? 0;
   const isBlocked = Boolean(codWallet?.isLimitExceeded);
   const settlements = (codWallet?.settlements ?? []).filter(
-    (s) =>
-      (s.payment_method as string) !== "net_banking" &&
-      (s.payment_method as string) !== "debit_card"
+    (s) => (s.payment_method as string) !== "debit_card"
   );
 
   const [settleOpen, setSettleOpen] = useState(false);
   const [amountInput, setAmountInput] = useState("");
-  const [selectedTab, setSelectedTab] = useState<"razorpay" | "billdesk">("razorpay");
+  const [selectedTab, setSelectedTab] = useState<"razorpay" | "net_banking" | "billdesk">("razorpay");
   const [selectedGateway, setSelectedGateway] = useState<string>(BILLDESK_OPTIONS[0]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -138,7 +146,7 @@ export function CodWalletSettlementCard({
         method: "POST",
         body: JSON.stringify({
           amount: amt,
-          paymentMethod: "billdesk",
+          paymentMethod: selectedTab === "net_banking" ? "net_banking" : "billdesk",
           paymentGateway: selectedGateway,
         }),
       });
@@ -331,19 +339,34 @@ export function CodWalletSettlementCard({
             </div>
           </div>
 
-              {/* 2 Digital Payment Channels: Razorpay (Primary) & BillDesk */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* 3 Digital Payment Channels: Razorpay (Primary), Net Banking & BillDesk */}
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setSelectedTab("razorpay")}
-                  className={`py-2 px-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 ${
+                  className={`py-2 px-1.5 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 ${
                     selectedTab === "razorpay"
                       ? "border-[#072654] bg-[#072654]/10 text-[#072654] dark:border-[#528FF0] dark:bg-[#072654]/40 dark:text-[#FDD835]"
                       : "border-slate-200 dark:border-emerald-900 bg-white dark:bg-[#102016] text-slate-600 dark:text-slate-300"
                   }`}
                 >
                   <CreditCard className="w-4 h-4" />
-                  <span>Razorpay (UPI / Card)</span>
+                  <span>Razorpay (UPI)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTab("net_banking");
+                    setSelectedGateway(NET_BANKING_BANKS[0]);
+                  }}
+                  className={`py-2 px-1.5 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 ${
+                    selectedTab === "net_banking"
+                      ? "border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-900/40 dark:text-[#FDD835]"
+                      : "border-slate-200 dark:border-emerald-900 bg-white dark:bg-[#102016] text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  <Landmark className="w-4 h-4" />
+                  <span>Net Banking</span>
                 </button>
                 <button
                   type="button"
@@ -351,7 +374,7 @@ export function CodWalletSettlementCard({
                     setSelectedTab("billdesk");
                     setSelectedGateway(BILLDESK_OPTIONS[0]);
                   }}
-                  className={`py-2 px-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 ${
+                  className={`py-2 px-1.5 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 ${
                     selectedTab === "billdesk"
                       ? "border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-900/40 dark:text-[#FDD835]"
                       : "border-slate-200 dark:border-emerald-900 bg-white dark:bg-[#102016] text-slate-600 dark:text-slate-300"
@@ -361,6 +384,31 @@ export function CodWalletSettlementCard({
                   <span>BillDesk</span>
                 </button>
               </div>
+
+              {/* Net Banking Bank Selection */}
+              {selectedTab === "net_banking" && (
+                <div className="rounded-xl bg-white dark:bg-[#102016] p-3 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                  <p className="text-xs font-extrabold text-emerald-800 dark:text-[#FDD835]">
+                    {t.codSettleNetBankingTitle}
+                  </p>
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                    {NET_BANKING_BANKS.map((bank) => (
+                      <label
+                        key={bank}
+                        className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-emerald-900 px-3 py-2 text-xs font-bold cursor-pointer"
+                      >
+                        <input
+                          type="radio"
+                          name="codGateway"
+                          checked={selectedGateway === bank}
+                          onChange={() => setSelectedGateway(bank)}
+                        />
+                        <span>{bank}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* BillDesk Channel Options */}
               {selectedTab === "billdesk" && (

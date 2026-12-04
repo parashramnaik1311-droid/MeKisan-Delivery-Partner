@@ -258,23 +258,13 @@ export async function listCodSettlements(
   supabase: ReturnType<typeof getSupabaseAdminClient>,
   partnerId: string
 ): Promise<CodSettlementRecord[]> {
-  const isAllowedMethod = (m: unknown) =>
-    m !== "net_banking" && m !== "debit_card";
+  const isAllowedMethod = (m: unknown) => m !== "debit_card";
 
   const rawMemRows = codWalletMemStore.settlements.get(partnerId) || [];
   const memRows = rawMemRows.filter((m) => isAllowedMethod(m.payment_method));
   if (memRows.length !== rawMemRows.length) {
     codWalletMemStore.settlements.set(partnerId, memRows);
   }
-
-  try {
-    // Purge legacy Net Banking / Debit Card settlements if any exist
-    await supabase
-      .from("partner_cod_settlements")
-      .delete()
-      .eq("partner_id", partnerId)
-      .in("payment_method", ["net_banking", "debit_card"]);
-  } catch {}
 
   try {
     const { data, error } = await supabase

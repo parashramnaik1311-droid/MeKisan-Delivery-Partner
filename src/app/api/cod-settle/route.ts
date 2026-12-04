@@ -68,15 +68,17 @@ export async function POST(request: Request) {
   const settleAmount = requestedAmount;
   const isAdvance = currentWallet.payableToCompany <= 0 || settleAmount > currentWallet.payableToCompany;
   const requestedMethod = String(body.paymentMethod || "upi").trim();
-  if (requestedMethod === "net_banking" || requestedMethod === "debit_card") {
+  if (requestedMethod === "debit_card") {
     return NextResponse.json(
-      { error: "Net Banking is removed. Please settle COD cash via UPI, BillDesk, or Razorpay." },
+      { error: "Debit Card option is disabled. Please settle COD cash via Razorpay, UPI, Net Banking, or BillDesk." },
       { status: 400 }
     );
   }
   const method: CodSettlementMethod =
     requestedMethod === "billdesk"
       ? "billdesk"
+      : requestedMethod === "net_banking"
+      ? "net_banking"
       : requestedMethod === "razorpay"
       ? "razorpay"
       : "upi";
@@ -98,7 +100,7 @@ export async function POST(request: Request) {
     } else {
       return NextResponse.json(
         {
-          error: "Razorpay keys are not configured yet. Use UPI Apps or BillDesk until go-live.",
+          error: "Razorpay keys are not configured yet. Use UPI, Net Banking, or BillDesk.",
           code: "RAZORPAY_NOT_CONFIGURED",
         },
         { status: 503 }
@@ -110,6 +112,8 @@ export async function POST(request: Request) {
     String(body.paymentGateway || "").trim() ||
     (method === "billdesk"
       ? "BillDesk / Payments Bank"
+      : method === "net_banking"
+      ? "Net Banking"
       : method === "razorpay"
       ? "Razorpay Online"
       : "UPI (GPay / PhonePe / Paytm)");
