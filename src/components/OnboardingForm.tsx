@@ -69,8 +69,10 @@ export function OnboardingForm() {
   const [bankIfsc, setBankIfsc] = useState("");
   const [bankName, setBankName] = useState("");
 
-  // Terms acceptance
+  // Terms & Legal Proof Consent acceptance
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acceptedDocConsent, setAcceptedDocConsent] = useState(false);
+  const [docErrors, setDocErrors] = useState<Record<string, string>>({});
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,6 +145,14 @@ export function OnboardingForm() {
       return;
     }
 
+    if (!acceptedDocConsent) {
+      setError(
+        "Please accept the Document Privacy & Legal Proof Warning before submitting your KYC documents."
+      );
+      return;
+    }
+
+    setDocErrors({});
     setSubmitting(true);
     try {
       const districtCentroid = SERVICE_DISTRICTS.find((d) => d.district === district);
@@ -168,10 +178,14 @@ export function OnboardingForm() {
           bank_ifsc: bankIfsc.trim().toUpperCase(),
           bank_name: bankName.trim(),
           accepted_terms: true,
+          kyc_consent_accepted: true,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data?.docErrors && typeof data.docErrors === "object") {
+          setDocErrors(data.docErrors as Record<string, string>);
+        }
         setError(data.error || "Failed to save onboarding details");
         return;
       }
@@ -387,25 +401,41 @@ export function OnboardingForm() {
                 kind="aadhaar_front"
                 label={t.aadhaarFront}
                 value={aadhaarFrontUrl}
-                onChange={setAadhaarFrontUrl}
+                error={docErrors.aadhaar_front_url}
+                onChange={(u) => {
+                  setAadhaarFrontUrl(u);
+                  setDocErrors((p) => ({ ...p, aadhaar_front_url: "" }));
+                }}
               />
               <KycDocUpload
                 kind="aadhaar_back"
                 label={t.aadhaarBack}
                 value={aadhaarBackUrl}
-                onChange={setAadhaarBackUrl}
+                error={docErrors.aadhaar_back_url}
+                onChange={(u) => {
+                  setAadhaarBackUrl(u);
+                  setDocErrors((p) => ({ ...p, aadhaar_back_url: "" }));
+                }}
               />
               <KycDocUpload
                 kind="pan_card"
                 label="PAN Card"
                 value={panUrl}
-                onChange={setPanUrl}
+                error={docErrors.pan_url}
+                onChange={(u) => {
+                  setPanUrl(u);
+                  setDocErrors((p) => ({ ...p, pan_url: "" }));
+                }}
               />
               <KycDocUpload
                 kind="driving_license"
                 label="Driving License (DL)"
                 value={dlUrl}
-                onChange={setDlUrl}
+                error={docErrors.dl_url}
+                onChange={(u) => {
+                  setDlUrl(u);
+                  setDocErrors((p) => ({ ...p, dl_url: "" }));
+                }}
               />
             </div>
 
@@ -413,7 +443,11 @@ export function OnboardingForm() {
               kind="selfie"
               label={t.selfiePhoto}
               value={selfieUrl}
-              onChange={setSelfieUrl}
+              error={docErrors.selfie_url}
+              onChange={(u) => {
+                setSelfieUrl(u);
+                setDocErrors((p) => ({ ...p, selfie_url: "" }));
+              }}
               preferSelfieCamera
             />
           </div>
@@ -482,8 +516,28 @@ export function OnboardingForm() {
             </div>
           </div>
 
-          {/* Terms, Privacy & Rules */}
-          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2">
+          {/* Terms, Privacy, Document Safety & Legal Proof Warning */}
+          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
+            <div className="rounded-2xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/70 dark:bg-rose-950/30 p-3 text-xs space-y-2">
+              <p className="font-extrabold text-rose-900 dark:text-rose-200">
+                🛡️ दस्तऐवज सुरक्षा व कायदेशीर सूचना (Document Privacy & Legal Proof Warning):
+              </p>
+              <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 leading-relaxed">
+                तुमचे KYC दस्तऐवज फक्त Admin कडून View-Only ओळख पडताळणीसाठीच वापरले जातील — त्यांचा कुठेही गैरवापर होणार नाही. परंतु कोणताही फ्रॉड, नियमभंग, कॅश घोटाळा किंवा हिंसाचार (violence / unlawful activity) झाल्यास हे दस्तऐवज कायदेशीर पुरावा म्हणून वापरले जातील.
+              </p>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptedDocConsent}
+                  onChange={(e) => setAcceptedDocConsent(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-emerald-700 rounded"
+                />
+                <span className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug">
+                  मी सहमत आहे: सर्व दस्तऐवज खरे आहेत व वरील सुरक्षितता व कायदेशीर अटी मला मान्य आहेत.
+                </span>
+              </label>
+            </div>
+
             <label className="flex items-start gap-2.5 cursor-pointer">
               <input
                 type="checkbox"
@@ -522,8 +576,8 @@ export function OnboardingForm() {
 
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full py-3.5 rounded-2xl mk-gradient text-white font-bold text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60"
+            disabled={submitting || !acceptedDocConsent || !acceptedTerms}
+            className="w-full py-3.5 rounded-2xl mk-gradient text-white font-bold text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-45"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>{submitting ? t.saving : t.saveProfile}</span>

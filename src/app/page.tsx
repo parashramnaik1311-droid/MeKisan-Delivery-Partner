@@ -323,6 +323,46 @@ export default function RadarHomePage() {
         />
       )}
 
+      {/* Partner KYC Status Banner if pending / rejected */}
+      {partner && (String(partner.kyc_status || "").toLowerCase() !== "verified" || partner.verified === false) && (
+        <section
+          className={`rounded-[20px] p-4 border shadow-sm space-y-2 ${
+            String(partner.kyc_status || "").toLowerCase() === "rejected"
+              ? "border-rose-300 bg-rose-50 text-rose-900"
+              : "border-amber-300 bg-amber-50 text-amber-950"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-black uppercase">
+                {String(partner.kyc_status || "").toLowerCase() === "rejected"
+                  ? "❌ KYC Documents Rejected — Fix Required"
+                  : "⏳ KYC Verification Pending Admin View-Only Approval"}
+              </p>
+              <p className="text-xs font-semibold mt-0.5">
+                {String(partner.kyc_status || "").toLowerCase() === "rejected"
+                  ? partner.kyc_rejection_reason ||
+                    "Check highlighted documents in Profile and re-upload clear photos."
+                  : "Your documents passed automated screening. Go Online unlocks once Admin verifies & approves your docs."}
+              </p>
+            </div>
+            <Link
+              href="/profile?panel=edit"
+              className="shrink-0 rounded-xl bg-emerald-700 px-3 py-1.5 text-[11px] font-black text-white"
+            >
+              Fix / View Docs
+            </Link>
+          </div>
+          {partner.kyc_doc_errors && Object.keys(partner.kyc_doc_errors).length > 0 && (
+            <ul className="list-disc pl-4 text-[11px] font-bold space-y-0.5">
+              {Object.entries(partner.kyc_doc_errors).map(([k, msg]) => (
+                <li key={k}>{msg}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {/* Today's Stats Strip */}
       <section className="grid grid-cols-3 gap-2.5">
         <div className="rounded-[20px] bg-white dark:bg-[#102016] p-3 border border-emerald-100 dark:border-emerald-900/60 shadow-sm">

@@ -40,6 +40,11 @@ export interface DeliveryPartner {
   rc_url?: string | null;
   insurance_url?: string | null;
   kyc_status?: KycStatus | null;
+  kyc_rejection_reason?: string | null;
+  kyc_doc_errors?: Record<string, string> | null;
+  kyc_auto_check?: Record<string, unknown> | null;
+  kyc_consent_accepted?: boolean;
+  kyc_verified_docs?: string[] | null;
   email?: string | null;
   primary_device_id?: string | null;
   device_fingerprint_id?: string | null;

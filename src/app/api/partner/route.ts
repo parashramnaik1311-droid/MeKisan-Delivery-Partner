@@ -3,6 +3,7 @@ import { getAuthUserFromRequest, getSupabaseAdminClient } from "@/lib/supabase/s
 import { encryptBankValue, sanitizePartnerForClient } from "@/lib/crypto";
 import { hashBankAccountNumber } from "@/lib/antiFraud";
 import { checkPartnerSuspension } from "@/lib/suspensionCheck";
+import { verifyPartnerKycDocuments, sendPartnerAppNotification } from "@/lib/kycAutoVerify";
 import type { DeliveryPartner, VehicleType } from "@/lib/types";
 
 const VALID_VEHICLES: VehicleType[] = ["bike", "scooter", "pickup", "tempo"];
@@ -65,6 +66,14 @@ const PARTNER_014_KEYS = new Set([
   "pending_cod_cash",
   "cancel_count",
   "penalty_warnings",
+  "kyc_consent_accepted",
+  "kyc_consent_accepted_at",
+  "kyc_rejection_reason",
+  "kyc_doc_errors",
+  "kyc_auto_check",
+  "kyc_verified_docs",
+  "kyc_submitted_at",
+  "kyc_verified_at",
 ]);
 
 function strip014Columns(obj: Record<string, unknown>): Record<string, unknown> {
@@ -231,6 +240,42 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
+  const kycConsentAccepted = Boolean(body.kyc_consent_accepted);
+  if (!kycConsentAccepted) {
+    return NextResponse.json(
+      {
+        error: "Please accept the Document Safety & Legal Proof Warning before submitting KYC.",
+        code: "KYC_CONSENT_REQUIRED",
+      },
+      { status: 400 }
+    );
+  }
+
+  const supabase = getSupabaseAdminClient();
+  const autoKyc = await verifyPartnerKycDocuments({
+    supabase,
+    userId: user.id,
+    vehicleNumber,
+    deviceFingerprintId,
+    docs: {
+      aadhaar_front_url: aadhaarFrontUrl,
+      aadhaar_back_url: aadhaarBackUrl,
+      pan_url: panUrl,
+      dl_url: dlUrl,
+      selfie_url: selfieUrl,
+    },
+  });
+  if (!autoKyc.passed) {
+    return NextResponse.json(
+      {
+        error: autoKyc.summary,
+        code: "KYC_AUTO_VERIFY_FAILED",
+        docErrors: autoKyc.docErrors,
+        autoVerify: autoKyc,
+      },
+      { status: 422 }
+    );
+  }
 
   const profilePhoto =
     selfieUrl ||
@@ -264,6 +309,11 @@ export async function POST(request: Request) {
     deliveries_since_selfie: 0,
     cod_cash_limit: 2500,
     kyc_status: "submitted",
+    kyc_consent_accepted: true,
+    kyc_consent_accepted_at: nowIso,
+    kyc_submitted_at: nowIso,
+    kyc_doc_errors: {},
+    kyc_auto_check: autoKyc,
     bank_account_holder: encryptBankValue(bankAccountHolder),
     bank_account_number: encryptBankValue(bankAccountNumber),
     bank_account_hash: bankHash,
@@ -276,8 +326,8 @@ export async function POST(request: Request) {
     updated_at: nowIso,
   };
 
-  const supabase = getSupabaseAdminClient();
-  let { data: partner, error } = await supabase
+  const supabaseClient = supabase;
+  let { data: partner, error } = await supabaseClient
     .from("delivery_partners")
     .upsert(payload, { onConflict: "user_id" })
     .select("*")
@@ -330,7 +380,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ partner: sanitizePartnerForClient(partner), schemaWarning }, { status: 201 });
+  if (partner) {
+    await sendPartnerAppNotification(supabase, {
+      target_user_id: user.id,
+      title: "KYC Documents Auto-Verified ✓",
+      message: `${fullName}: Your KYC docs passed automated screening and are queued for Admin View-Only Approval.`,
+      badge: "KYC_SUBMITTED",
+      action_route: "/profile?panel=edit",
+      cta_label: "View KYC Status",
+    });
+  }
+
+  return NextResponse.json({
+    partner: sanitizePartnerForClient(partner),
+    autoVerify: autoKyc,
+    schemaWarning,
+  }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
@@ -509,36 +574,122 @@ export async function PATCH(request: Request) {
     updates.is_online = body.is_online;
   }
 
+  const hasKycDocPatch = Boolean(
+    (typeof body.aadhaar_front_url === "string" && body.aadhaar_front_url.trim()) ||
+      (typeof body.aadhaar_back_url === "string" && body.aadhaar_back_url.trim()) ||
+      (typeof body.pan_url === "string" && body.pan_url.trim()) ||
+      (typeof body.dl_url === "string" && body.dl_url.trim()) ||
+      (typeof body.selfie_url === "string" && body.selfie_url.trim())
+  );
+
+  if (hasKycDocPatch && body.kyc_consent_accepted !== undefined && !body.kyc_consent_accepted) {
+    return NextResponse.json(
+      {
+        error: "Please accept the Document Safety & Legal Proof Warning before submitting KYC.",
+        code: "KYC_CONSENT_REQUIRED",
+      },
+      { status: 400 }
+    );
+  }
+
   if (typeof body.aadhaar_front_url === "string" && body.aadhaar_front_url.trim()) {
     updates.aadhaar_front_url = body.aadhaar_front_url.trim();
-    updates.kyc_status = "submitted";
-    updates.verified = false;
   }
 
   if (typeof body.aadhaar_back_url === "string" && body.aadhaar_back_url.trim()) {
     updates.aadhaar_back_url = body.aadhaar_back_url.trim();
-    updates.kyc_status = "submitted";
-    updates.verified = false;
   }
 
   if (typeof body.selfie_url === "string" && body.selfie_url.trim()) {
     updates.selfie_url = body.selfie_url.trim();
     updates.profile_photo = body.selfie_url.trim();
     updates.last_selfie_verified_at = nowIso;
-    updates.kyc_status = "submitted";
-    updates.verified = false;
   }
 
   if (typeof body.pan_url === "string" && body.pan_url.trim()) {
     updates.pan_url = body.pan_url.trim();
-    updates.kyc_status = "submitted";
-    updates.verified = false;
   }
 
   if (typeof body.dl_url === "string" && body.dl_url.trim()) {
     updates.dl_url = body.dl_url.trim();
-    updates.kyc_status = "submitted";
-    updates.verified = false;
+  }
+
+  let autoVerifyPatch: Awaited<ReturnType<typeof verifyPartnerKycDocuments>> | null = null;
+  if (hasKycDocPatch) {
+    const mergedDocs = {
+      aadhaar_front_url:
+        (updates.aadhaar_front_url as string | undefined) || existingPartner.aadhaar_front_url,
+      aadhaar_back_url:
+        (updates.aadhaar_back_url as string | undefined) || existingPartner.aadhaar_back_url,
+      pan_url: (updates.pan_url as string | undefined) || existingPartner.pan_url,
+      dl_url: (updates.dl_url as string | undefined) || existingPartner.dl_url,
+      selfie_url: (updates.selfie_url as string | undefined) || existingPartner.selfie_url,
+    };
+    const docsChanged =
+      mergedDocs.aadhaar_front_url !== existingPartner.aadhaar_front_url ||
+      mergedDocs.aadhaar_back_url !== existingPartner.aadhaar_back_url ||
+      mergedDocs.pan_url !== existingPartner.pan_url ||
+      mergedDocs.dl_url !== existingPartner.dl_url ||
+      mergedDocs.selfie_url !== existingPartner.selfie_url ||
+      String(existingPartner.kyc_status || "").toLowerCase() === "rejected";
+
+    if (docsChanged) {
+      autoVerifyPatch = await verifyPartnerKycDocuments({
+        supabase,
+        userId: user.id,
+        vehicleNumber:
+          (updates.vehicle_number as string | undefined) || existingPartner.vehicle_number,
+        deviceFingerprintId: reqDeviceId || existingPartner.device_fingerprint_id,
+        docs: mergedDocs,
+      });
+
+      if (!autoVerifyPatch.passed) {
+        try {
+          await supabase
+            .from("delivery_partners")
+            .update({
+              ...updates,
+              kyc_status: "rejected",
+              kyc_rejection_reason: autoVerifyPatch.summary,
+              kyc_doc_errors: autoVerifyPatch.docErrors,
+              kyc_auto_check: autoVerifyPatch,
+              verified: false,
+            })
+            .eq("user_id", user.id);
+        } catch {}
+
+        await sendPartnerAppNotification(supabase, {
+          target_user_id: user.id,
+          title: "KYC Document Issue Found ❌",
+          message: autoVerifyPatch.summary,
+          badge: "KYC_REJECTED",
+          action_route: "/profile?panel=edit",
+          cta_label: "Fix Documents",
+          metadata: { docErrors: autoVerifyPatch.docErrors },
+        });
+
+        return NextResponse.json(
+          {
+            error: autoVerifyPatch.summary,
+            code: "KYC_AUTO_VERIFY_FAILED",
+            docErrors: autoVerifyPatch.docErrors,
+            autoVerify: autoVerifyPatch,
+          },
+          { status: 422 }
+        );
+      }
+
+      updates.kyc_status = "submitted";
+      updates.verified = false;
+      updates.kyc_rejection_reason = null;
+      updates.kyc_doc_errors = {};
+      updates.kyc_auto_check = autoVerifyPatch;
+      updates.kyc_submitted_at = nowIso;
+      if (body.kyc_consent_accepted) {
+        updates.kyc_consent_accepted = true;
+        updates.kyc_consent_accepted_at = nowIso;
+      }
+    }
   }
 
   let newBankHash: string | null = null;
@@ -639,5 +790,20 @@ export async function PATCH(request: Request) {
       .in("delivery_status", ["assigned", "picked_up", "out_for_delivery"]);
   }
 
-  return NextResponse.json({ partner: sanitizePartnerForClient(partner), schemaWarning });
+  if (partner && autoVerifyPatch) {
+    await sendPartnerAppNotification(supabase, {
+      target_user_id: user.id,
+      title: "KYC Documents Auto-Verified ✓",
+      message: `${partner.full_name || "Rider"}: Your updated KYC docs passed automated verification and are queued for Admin View-Only Approval.`,
+      badge: "KYC_SUBMITTED",
+      action_route: "/profile?panel=edit",
+      cta_label: "View KYC Status",
+    });
+  }
+
+  return NextResponse.json({
+    partner: sanitizePartnerForClient(partner),
+    autoVerify: autoVerifyPatch,
+    schemaWarning,
+  });
 }

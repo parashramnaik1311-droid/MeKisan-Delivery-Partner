@@ -92,6 +92,12 @@ export default function ProfilePage() {
     partner?.selfie_url ?? null
   );
   const [policyModalOpen, setPolicyModalOpen] = useState(false);
+  const [kycConsent, setKycConsent] = useState<boolean>(
+    Boolean(partner?.kyc_consent_accepted)
+  );
+  const [docErrors, setDocErrors] = useState<Record<string, string>>(
+    (partner?.kyc_doc_errors as Record<string, string> | undefined) || {}
+  );
 
   // Encrypted Bank Details
   const [bankAccountHolder, setBankAccountHolder] = useState(
@@ -142,6 +148,8 @@ export default function ProfilePage() {
     setPanUrl(partner.pan_url ?? null);
     setDlUrl(partner.dl_url ?? null);
     setSelfieUrl(partner.selfie_url ?? null);
+    setKycConsent(Boolean(partner.kyc_consent_accepted));
+    setDocErrors((partner.kyc_doc_errors as Record<string, string> | undefined) || {});
     setBankAccountHolder(partner.bank_account_holder || partner.full_name || "");
     setBankIfsc(partner.bank_ifsc || "");
     setBankName(partner.bank_name || "");
@@ -150,6 +158,14 @@ export default function ProfilePage() {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!kycConsent && partner?.kyc_status !== "verified") {
+      showToast({
+        title: t.appName,
+        body: "Please tick the KYC Document Safety & Legal Proof Warning box before submitting.",
+        type: "error",
+      });
+      return;
+    }
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -164,6 +180,7 @@ export default function ProfilePage() {
         pan_url: panUrl,
         dl_url: dlUrl,
         selfie_url: selfieUrl,
+        kyc_consent_accepted: kycConsent || Boolean(partner?.kyc_consent_accepted),
         bank_account_holder: bankAccountHolder.trim(),
         bank_ifsc: bankIfsc.trim().toUpperCase(),
         bank_name: bankName.trim(),
@@ -178,6 +195,9 @@ export default function ProfilePage() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data?.docErrors && typeof data.docErrors === "object") {
+          setDocErrors(data.docErrors as Record<string, string>);
+        }
         showToast({
           title: t.appName,
           body: data.error || "Update failed",
@@ -185,6 +205,7 @@ export default function ProfilePage() {
         });
         return;
       }
+      setDocErrors({});
       setPartner(data.partner);
       setActivePanel(null);
       showToast({
@@ -599,36 +620,66 @@ export default function ProfilePage() {
                 <span>{t.kycSectionTitle}</span>
               </h3>
               {partner?.kyc_status && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[10px] font-extrabold uppercase">
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                    partner.kyc_status === "verified"
+                      ? "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200"
+                      : partner.kyc_status === "rejected"
+                      ? "bg-rose-100 text-rose-800"
+                      : "bg-amber-100 text-amber-900"
+                  }`}
+                >
                   {partner.kyc_status}
                 </span>
               )}
             </div>
+
+            {partner?.kyc_status === "rejected" && partner?.kyc_rejection_reason && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">
+                ❌ KYC Rejected: {partner.kyc_rejection_reason}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <KycDocUpload
                 kind="aadhaar_front"
                 label={t.aadhaarFront}
                 value={aadhaarFrontUrl}
-                onChange={setAadhaarFrontUrl}
+                error={docErrors.aadhaar_front_url || partner?.kyc_doc_errors?.aadhaar_front_url}
+                onChange={(u) => {
+                  setAadhaarFrontUrl(u);
+                  setDocErrors((p) => ({ ...p, aadhaar_front_url: "" }));
+                }}
               />
               <KycDocUpload
                 kind="aadhaar_back"
                 label={t.aadhaarBack}
                 value={aadhaarBackUrl}
-                onChange={setAadhaarBackUrl}
+                error={docErrors.aadhaar_back_url || partner?.kyc_doc_errors?.aadhaar_back_url}
+                onChange={(u) => {
+                  setAadhaarBackUrl(u);
+                  setDocErrors((p) => ({ ...p, aadhaar_back_url: "" }));
+                }}
               />
               <KycDocUpload
                 kind="pan_card"
                 label="PAN Card"
                 value={panUrl}
-                onChange={setPanUrl}
+                error={docErrors.pan_url || partner?.kyc_doc_errors?.pan_url}
+                onChange={(u) => {
+                  setPanUrl(u);
+                  setDocErrors((p) => ({ ...p, pan_url: "" }));
+                }}
               />
               <KycDocUpload
                 kind="driving_license"
                 label="Driving License (DL)"
                 value={dlUrl}
-                onChange={setDlUrl}
+                error={docErrors.dl_url || partner?.kyc_doc_errors?.dl_url}
+                onChange={(u) => {
+                  setDlUrl(u);
+                  setDocErrors((p) => ({ ...p, dl_url: "" }));
+                }}
               />
             </div>
 
@@ -636,9 +687,31 @@ export default function ProfilePage() {
               kind="selfie"
               label={t.selfiePhoto}
               value={selfieUrl}
-              onChange={setSelfieUrl}
+              error={docErrors.selfie_url || partner?.kyc_doc_errors?.selfie_url}
+              onChange={(u) => {
+                setSelfieUrl(u);
+                setDocErrors((p) => ({ ...p, selfie_url: "" }));
+              }}
               preferSelfieCamera
             />
+
+            <div className="rounded-2xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/70 dark:bg-rose-950/30 p-3 text-xs space-y-1.5">
+              <p className="font-extrabold text-rose-900 dark:text-rose-200">
+                🛡️ दस्तऐवज सुरक्षा व कायदेशीर सूचना (Document Safety & Proof Warning):
+              </p>
+              <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                हे दस्तऐवज केवळ View-Only आहेत व फक्त ओळख/KYC पडताळणीसाठीच वापरले जातील. कोणताही फ्रॉड, नियमभंग किंवा हिंसाचार झाल्यास ते कायदेशीर पुरावा म्हणून वापरले जातील.
+              </p>
+              <label className="flex items-start gap-2 cursor-pointer font-extrabold text-slate-900 dark:text-white">
+                <input
+                  type="checkbox"
+                  checked={kycConsent}
+                  onChange={(e) => setKycConsent(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-emerald-700 rounded"
+                />
+                <span>मी सहमत आहे: सर्व दस्तऐवज खरे आहेत व वरील अटी मला मान्य आहेत.</span>
+              </label>
+            </div>
           </div>
 
           {/* Encrypted Bank Account Details */}

@@ -22,6 +22,7 @@ interface KycDocUploadProps {
   onChange: (url: string) => void;
   preferSelfieCamera?: boolean;
   required?: boolean;
+  error?: string | null;
 }
 
 export function KycDocUpload({
@@ -31,6 +32,7 @@ export function KycDocUpload({
   onChange,
   preferSelfieCamera = false,
   required = true,
+  error = null,
 }: KycDocUploadProps) {
   const { t, authFetch, showToast } = useApp();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -67,7 +69,13 @@ export function KycDocUpload({
   };
 
   return (
-    <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-800/70 bg-slate-50/70 dark:bg-[#0a160f] p-3 space-y-2">
+    <div
+      className={`rounded-2xl border p-3 space-y-2 ${
+        error
+          ? "border-rose-500 bg-rose-50/70 dark:border-rose-700 dark:bg-rose-950/30"
+          : "border-emerald-200/80 dark:border-emerald-800/70 bg-slate-50/70 dark:bg-[#0a160f]"
+      }`}
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
           {label}
@@ -128,6 +136,11 @@ export function KycDocUpload({
           )}
           <span className="text-[11px] font-bold">{t.uploadPhoto}</span>
         </button>
+      )}
+      {error && (
+        <p className="text-[11px] font-black text-rose-700 dark:text-rose-300 leading-snug">
+          ⚠ {error}
+        </p>
       )}
     </div>
   );

@@ -615,6 +615,90 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [partner?.id, partner?.is_online, session?.user, authFetch, notifyNewOrder]);
 
+  // Listen for Zomato-style Admin Push Notifications & KYC Status Updates
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    const supabase = getSupabaseBrowserClient();
+
+    const syncAdminNotifications = async () => {
+      try {
+        const res = await authFetch("/api/notifications", { cache: "no-store" });
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          notifications?: Array<{
+            id: string;
+            title: string;
+            message: string;
+            badge?: string;
+            created_at: string;
+          }>;
+        };
+        const rows = json.notifications ?? [];
+        let seen: string[] = [];
+        try {
+          seen = JSON.parse(localStorage.getItem("mk_partner_seen_admin_notifs") || "[]");
+        } catch {}
+        const seenSet = new Set(seen);
+
+        const fresh = rows.filter((r) => !seenSet.has(r.id));
+        if (fresh.length > 0) {
+          const updatedSeen = [...fresh.map((f) => f.id), ...seen].slice(0, 100);
+          try {
+            localStorage.setItem("mk_partner_seen_admin_notifs", JSON.stringify(updatedSeen));
+          } catch {}
+          const top = fresh[0];
+          appendAlertLog(top.title, top.message);
+          showToast({
+            title: top.title,
+            body: top.message,
+            type: top.badge === "KYC_REJECTED" ? "error" : "info",
+          });
+          if (notificationsEnabled) {
+            void playOrderAlertSound();
+            void triggerBrowserNotification({
+              title: top.title,
+              body: top.message,
+              url: "/profile?panel=edit",
+              tag: `mekisan-admin-${top.id}`,
+            });
+          }
+          if (String(top.badge || "").startsWith("KYC")) {
+            // Re-sync partner KYC state immediately
+            const pRes = await authFetch("/api/partner", { cache: "no-store" });
+            if (pRes.ok) {
+              const pJson = await pRes.json();
+              if (pJson?.partner) setPartner(pJson.partner);
+            }
+          }
+        }
+      } catch {}
+    };
+
+    void syncAdminNotifications();
+
+    const channel = supabase
+      .channel(`partner-admin-notifs-${session.user.id}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "app_notifications" },
+        () => {
+          void syncAdminNotifications();
+        }
+      )
+      .subscribe();
+
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncAdminNotifications();
+      }
+    }, 10000);
+
+    return () => {
+      clearInterval(poll);
+      supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id, authFetch, appendAlertLog, showToast, notificationsEnabled]);
+
   const toggleOnline = useCallback(async () => {
     if (!partner || togglingDuty) return;
     setTogglingDuty(true);
