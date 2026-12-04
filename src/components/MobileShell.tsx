@@ -394,23 +394,54 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
                   {t.noAlertsYet}
                 </p>
               ) : (
-                <div className="max-h-44 overflow-y-auto space-y-1.5">
-                  {alertLogs.slice(0, 6).map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2 border border-slate-100 dark:border-emerald-900/50"
-                    >
-                      <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                        {item.body}
-                      </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        {new Date(item.createdAt).toLocaleTimeString("en-IN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </p>
-                    </div>
-                  ))}
+                <div className="max-h-56 overflow-y-auto space-y-1.5">
+                  {alertLogs.slice(0, 12).map((item) => {
+                    const card = (
+                      <div className="rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2 border border-slate-100 dark:border-emerald-900/50">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {item.badge && (
+                              <span
+                                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                                  item.badge === "URGENT" || item.badge === "KYC_REJECTED"
+                                    ? "bg-rose-600 text-white"
+                                    : item.badge === "PROMO" || item.badge === "INCENTIVE"
+                                    ? "bg-[#FDD835] text-emerald-950"
+                                    : "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-200"
+                                }`}
+                              >
+                                {item.badge.replace(/_/g, " ")}
+                              </span>
+                            )}
+                            <p className="text-[11px] font-extrabold text-slate-900 dark:text-white truncate">
+                              {item.title}
+                            </p>
+                          </div>
+                          <span className="text-[10px] text-slate-400 shrink-0">
+                            {new Date(item.createdAt).toLocaleTimeString("en-IN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                          {item.body}
+                        </p>
+                      </div>
+                    );
+                    return item.actionRoute ? (
+                      <Link
+                        key={item.id}
+                        href={item.actionRoute}
+                        onClick={() => setBellOpen(false)}
+                        className="block hover:brightness-95"
+                      >
+                        {card}
+                      </Link>
+                    ) : (
+                      <div key={item.id}>{card}</div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -536,22 +567,36 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* Live In-App Notification Toast */}
+        {/* Live In-App Zomato Push Notification Banner */}
         {toast && (
           <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-sm">
             <div
-              className={`rounded-2xl p-3.5 shadow-2xl border flex items-start gap-3 ${
+              className={`rounded-2xl p-3.5 shadow-2xl border-2 flex items-start gap-3 ${
                 toast.type === "error"
-                  ? "bg-red-600 text-white border-red-400"
-                  : "bg-emerald-950 text-white border-[#FDD835]/60"
+                  ? "bg-red-600 text-white border-red-300"
+                  : "bg-emerald-950 text-white border-[#FDD835]"
               }`}
             >
               <div className="w-9 h-9 rounded-xl bg-[#FDD835] text-emerald-950 flex items-center justify-center shrink-0">
                 <BellRing className="w-5 h-5" />
               </div>
               <div className="flex-1 min-w-0">
+                {toast.badge && (
+                  <span className="inline-block mb-0.5 rounded-full bg-white/15 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-[#FDD835]">
+                    {toast.badge.replace(/_/g, " ")}
+                  </span>
+                )}
                 <p className="text-xs font-extrabold text-[#FDD835]">{toast.title}</p>
                 <p className="text-xs text-white/95 mt-0.5 leading-snug">{toast.body}</p>
+                {toast.actionRoute && (
+                  <Link
+                    href={toast.actionRoute}
+                    onClick={dismissToast}
+                    className="mt-2 inline-flex items-center rounded-lg bg-[#FDD835] px-2.5 py-1 text-[10.5px] font-black text-emerald-950"
+                  >
+                    {toast.ctaLabel || "Open"} →
+                  </Link>
+                )}
               </div>
               <button
                 type="button"

@@ -20,7 +20,10 @@ export async function GET(request: Request) {
     if (error) {
       return NextResponse.json({ notifications: [] });
     }
-    return NextResponse.json({ notifications: data ?? [] });
+    return NextResponse.json(
+      { notifications: data ?? [] },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch {
     return NextResponse.json({ notifications: [] });
   }

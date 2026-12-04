@@ -21,6 +21,9 @@ interface ToastMessage {
   title: string;
   body: string;
   type?: "order" | "info" | "error";
+  badge?: string;
+  actionRoute?: string;
+  ctaLabel?: string;
 }
 
 export interface AlertLogItem {
@@ -29,6 +32,9 @@ export interface AlertLogItem {
   body: string;
   createdAt: string;
   read: boolean;
+  badge?: string;
+  actionRoute?: string;
+  ctaLabel?: string;
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -113,9 +119,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToast({ ...msg, id });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    const timeoutMs = msg.badge ? 15000 : 6000;
     toastTimerRef.current = setTimeout(() => {
       setToast(null);
-    }, 5500);
+    }, timeoutMs);
   }, []);
 
   const dismissToast = useCallback(() => {
@@ -359,11 +366,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString(),
       read: false,
     };
-    setAlertLogs((prev) => [item, ...prev].slice(0, 20));
+    setAlertLogs((prev) => [item, ...prev].slice(0, 25));
   }, []);
 
   const markAlertsRead = useCallback(() => {
-    setAlertLogs((prev) => prev.map((a) => ({ ...a, read: true })));
+    setAlertLogs((prev) => {
+      const next = prev.map((a) => ({ ...a, read: true }));
+      try {
+        const prevRead: string[] = JSON.parse(
+          localStorage.getItem("mk_partner_read_notif_ids_v1") || "[]"
+        );
+        const merged = Array.from(new Set([...next.map((n) => n.id), ...prevRead])).slice(0, 200);
+        localStorage.setItem("mk_partner_read_notif_ids_v1", JSON.stringify(merged));
+      } catch {}
+      return next;
+    });
   }, []);
 
   const unreadCount = useMemo(
@@ -630,40 +647,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             title: string;
             message: string;
             badge?: string;
+            action_route?: string | null;
+            cta_label?: string | null;
             created_at: string;
           }>;
         };
         const rows = json.notifications ?? [];
         let seen: string[] = [];
+        let readIds: string[] = [];
         try {
           seen = JSON.parse(localStorage.getItem("mk_partner_seen_admin_notifs") || "[]");
+          readIds = JSON.parse(localStorage.getItem("mk_partner_read_notif_ids_v1") || "[]");
         } catch {}
         const seenSet = new Set(seen);
+        const readSet = new Set(readIds);
 
+        // Always keep Bell Drawer alertLogs hydrated with persisted Admin pushes + local order alerts
+        if (rows.length > 0) {
+          setAlertLogs((prev) => {
+            const adminItems: AlertLogItem[] = rows.map((r) => {
+              const id = `adm:${r.id}`;
+              return {
+                id,
+                title: r.title,
+                body: r.message,
+                createdAt: r.created_at,
+                read: readSet.has(id),
+                badge: r.badge || "INFO",
+                actionRoute: r.action_route || "/",
+                ctaLabel: r.cta_label || undefined,
+              };
+            });
+            const adminIdSet = new Set(adminItems.map((a) => a.id));
+            const localOrderItems = prev.filter((p) => !p.id.startsWith("adm:") && !adminIdSet.has(p.id));
+            return [...adminItems, ...localOrderItems]
+              .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+              .slice(0, 25);
+          });
+        }
+
+        const isVisible =
+          typeof document === "undefined" || document.visibilityState === "visible";
         const fresh = rows.filter((r) => !seenSet.has(r.id));
-        if (fresh.length > 0) {
-          const updatedSeen = [...fresh.map((f) => f.id), ...seen].slice(0, 100);
+        if (fresh.length > 0 && isVisible) {
+          const updatedSeen = [...fresh.map((f) => f.id), ...seen].slice(0, 150);
           try {
             localStorage.setItem("mk_partner_seen_admin_notifs", JSON.stringify(updatedSeen));
           } catch {}
           const top = fresh[0];
-          appendAlertLog(top.title, top.message);
           showToast({
             title: top.title,
             body: top.message,
-            type: top.badge === "KYC_REJECTED" ? "error" : "info",
+            type: top.badge === "KYC_REJECTED" || top.badge === "URGENT" ? "error" : "info",
+            badge: top.badge || "LIVE",
+            actionRoute: top.action_route || (String(top.badge || "").startsWith("KYC") ? "/profile?panel=edit" : "/"),
+            ctaLabel: top.cta_label || "Open",
           });
           if (notificationsEnabled) {
             void playOrderAlertSound();
             void triggerBrowserNotification({
               title: top.title,
               body: top.message,
-              url: "/profile?panel=edit",
+              url: top.action_route || "/profile?panel=edit",
               tag: `mekisan-admin-${top.id}`,
             });
           }
-          if (String(top.badge || "").startsWith("KYC")) {
-            // Re-sync partner KYC state immediately
+          if (fresh.some((f) => String(f.badge || "").startsWith("KYC"))) {
             const pRes = await authFetch("/api/partner", { cache: "no-store" });
             if (pRes.ok) {
               const pJson = await pRes.json();
@@ -687,17 +736,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       )
       .subscribe();
 
+    const onFocusOrVis = () => {
+      if (document.visibilityState === "visible") {
+        void syncAdminNotifications();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVis);
+    document.addEventListener("visibilitychange", onFocusOrVis);
+
     const poll = setInterval(() => {
       if (document.visibilityState === "visible") {
         void syncAdminNotifications();
       }
-    }, 10000);
+    }, 5000);
 
     return () => {
       clearInterval(poll);
+      window.removeEventListener("focus", onFocusOrVis);
+      document.removeEventListener("visibilitychange", onFocusOrVis);
       supabase.removeChannel(channel);
     };
-  }, [session?.user?.id, authFetch, appendAlertLog, showToast, notificationsEnabled]);
+  }, [session?.user?.id, authFetch, showToast, notificationsEnabled]);
 
   const toggleOnline = useCallback(async () => {
     if (!partner || togglingDuty) return;
