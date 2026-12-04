@@ -2,11 +2,19 @@ import { createClient, type SupabaseClient, type User } from "@supabase/supabase
 
 let adminClient: SupabaseClient | null = null;
 
+function cleanEnvValue(value: string | undefined): string {
+  if (!value) return "";
+  return value
+    .replace(/\\n/g, "")
+    .replace(/^['"\s]+|['"\s]+$/g, "")
+    .trim();
+}
+
 export function getSupabaseAdminClient(): SupabaseClient {
   if (adminClient) return adminClient;
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const serviceRoleKey = cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY);
 
   if (!url || !serviceRoleKey) {
     throw new Error(
