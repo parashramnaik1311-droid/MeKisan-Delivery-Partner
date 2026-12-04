@@ -7,12 +7,14 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
+  ExternalLink,
   IndianRupee,
   Landmark,
   Loader2,
   Lock,
   Search,
   ShieldCheck,
+  Smartphone,
   X,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
@@ -22,6 +24,11 @@ import {
   POPULAR_INDIAN_BANKS,
   type IndianBankOption,
 } from "@/lib/indianBanks";
+import {
+  POPULAR_UPI_APPS,
+  buildUpiAppDeepLink,
+  type UpiAppOption,
+} from "@/lib/upiApps";
 import type { CodWalletState } from "@/lib/types";
 
 interface CodWalletSettlementCardProps {
@@ -56,12 +63,20 @@ export function CodWalletSettlementCard({
   const [amountInput, setAmountInput] = useState("");
   const [selectedTab, setSelectedTab] = useState<"razorpay" | "net_banking" | "billdesk">("razorpay");
   const [selectedBank, setSelectedBank] = useState<IndianBankOption | null>(null);
+  const [selectedUpiApp, setSelectedUpiApp] = useState<UpiAppOption | null>(POPULAR_UPI_APPS[0]);
+  const [upiIdInput, setUpiIdInput] = useState("");
   const [bankSearch, setBankSearch] = useState("");
   const [receiptName, setReceiptName] = useState(partner?.full_name || "");
   const [receiptPhone, setReceiptPhone] = useState(partner?.phone || "");
   const [selectedGateway, setSelectedGateway] = useState<string>(BILLDESK_OPTIONS[0]);
   const [submitting, setSubmitting] = useState(false);
   const [nbError, setNbError] = useState<string | null>(null);
+  const [settlementError, setSettlementError] = useState<string | null>(null);
+  const [settlementSuccessBanner, setSettlementSuccessBanner] = useState<{
+    amount: number;
+    method: string;
+    refId: string;
+  } | null>(null);
 
   const filteredBanks = useMemo(() => {
     const q = bankSearch.trim().toLowerCase();
@@ -86,34 +101,51 @@ export function CodWalletSettlementCard({
     if (partner?.phone && !receiptPhone) setReceiptPhone(partner.phone);
   }, [partner?.full_name, partner?.phone, receiptName, receiptPhone]);
 
-  const handleSettleWithRazorpay = async (bankOption?: IndianBankOption | null) => {
+  const handleSettleWithRazorpay = async (opts?: {
+    bankOption?: IndianBankOption | null;
+    upiOption?: UpiAppOption | null;
+  }) => {
+    const bankOption = opts?.bankOption ?? null;
+    const upiOption = opts?.upiOption ?? null;
     const amt = Number(amountInput || payable);
     if (!Number.isFinite(amt) || amt < 1) return;
     setNbError(null);
+    setSettlementError(null);
+    setSettlementSuccessBanner(null);
     setSubmitting(true);
     try {
       const cleanPhone = receiptPhone.replace(/\D/g, "").slice(-10);
+      const customUpiId = upiIdInput.trim();
       const res = await authFetch("/api/razorpay/create-order", {
         method: "POST",
         body: JSON.stringify({
           amount: amt,
           partnerId,
-          ...(bankOption ? { bankCode: bankOption.code, paymentMethod: "net_banking" } : {}),
+          ...(bankOption
+            ? { bankCode: bankOption.code, paymentMethod: "net_banking" }
+            : upiOption
+            ? { upiApp: upiOption.id, paymentMethod: "razorpay_upi" }
+            : {}),
         }),
       });
       const json = await res.json();
       if (!res.ok) {
-        const msg = json.error || "Razorpay init failed";
+        const msg = json.error || "Razorpay initialization failed";
         if (bankOption) setNbError(msg);
-        showToast({ title: t.appName, body: msg, type: "error" });
+        setSettlementError(msg);
+        showToast({ title: "Me-Kisan OS • Payment Failed", body: msg, type: "error" });
         return;
       }
 
       if (!json.configured || !json.keyId) {
+        const cfgErr =
+          "Me-Kisan OS • Payment Gateway Error: Razorpay live API keys are missing on server deployment. Configure RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET & NEXT_PUBLIC_RAZORPAY_KEY_ID.";
+        if (bankOption) setNbError(cfgErr);
+        setSettlementError(cfgErr);
         showToast({
-          title: t.appName,
-          body: "Razorpay Live Setup Ready! Live keys सक्रिय झाल्यावर सुरू होईल.",
-          type: "info",
+          title: "Me-Kisan OS • Gateway Config Missing",
+          body: cfgErr,
+          type: "error",
         });
         return;
       }
@@ -122,18 +154,29 @@ export function CodWalletSettlementCard({
         keyId: json.keyId,
         orderId: json.order.id,
         amountPaise: json.order.amount,
+        name: "Me-Kisan OS",
         description: bankOption
-          ? `MeKisan Partner COD Settlement (${bankOption.shortName} • ₹${amt})`
-          : `MeKisan Partner COD Settlement (₹${amt})`,
+          ? `Me-Kisan OS • COD Settlement (${bankOption.shortName} • ₹${amt})`
+          : upiOption
+          ? `Me-Kisan OS • COD Settlement (${upiOption.shortName} UPI • ₹${amt})`
+          : `Me-Kisan OS • COD Settlement (₹${amt})`,
         prefill: {
           name: receiptName.trim() || partner?.full_name || undefined,
           contact: cleanPhone || partner?.phone || undefined,
           email: partner?.email || undefined,
-          ...(bankOption ? { method: "netbanking" as const, bank: bankOption.code } : {}),
+          ...(bankOption
+            ? { method: "netbanking" as const, bank: bankOption.code }
+            : upiOption
+            ? {
+                method: "upi" as const,
+                ...(customUpiId ? { vpa: customUpiId } : {}),
+              }
+            : {}),
         },
         notes: {
           partner_id: partnerId,
           ...(bankOption ? { selected_bank_code: bankOption.code } : {}),
+          ...(upiOption ? { upi_app: upiOption.shortName } : {}),
         },
       });
 
@@ -144,6 +187,8 @@ export function CodWalletSettlementCard({
           paymentMethod: bankOption ? "net_banking" : "razorpay",
           paymentGateway: bankOption
             ? `${bankOption.name} (${bankOption.code})`
+            : upiOption
+            ? `${upiOption.shortName} UPI (Razorpay)`
             : "Razorpay Online",
           ...rzpResp,
         }),
@@ -152,23 +197,36 @@ export function CodWalletSettlementCard({
       if (!settleRes.ok) {
         const msg = settleJson.error || "Settlement verification failed";
         if (bankOption) setNbError(msg);
-        showToast({ title: t.appName, body: msg, type: "error" });
+        setSettlementError(msg);
+        showToast({ title: "Me-Kisan OS • Payment Failed", body: msg, type: "error" });
         return;
       }
 
+      const settledAmt = Number(settleJson.settlement?.amount || amt);
+      const methodUsed = bankOption
+        ? `${bankOption.shortName} NetBanking`
+        : upiOption
+        ? `${upiOption.shortName} UPI`
+        : "Razorpay Online";
+      setSettlementSuccessBanner({
+        amount: settledAmt,
+        method: methodUsed,
+        refId: settleJson.settlement?.reference_id || rzpResp.razorpay_payment_id,
+      });
       setSettleOpen(false);
       setSelectedBank(null);
       showToast({
-        title: t.appName,
-        body: `${t.codSettledSuccessToast} (₹${settleJson.settlement?.amount || amt})`,
+        title: "Me-Kisan OS • Payment Successful ✓",
+        body: `${t.codSettledSuccessToast} (₹${settledAmt} • ${methodUsed})`,
         type: "info",
       });
       await onSettled();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Razorpay checkout cancelled";
       if (bankOption) setNbError(msg);
+      setSettlementError(msg);
       showToast({
-        title: t.appName,
+        title: "Me-Kisan OS • Payment Failed",
         body: msg,
         type: "error",
       });
@@ -180,18 +238,20 @@ export function CodWalletSettlementCard({
   const handleSettleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedTab === "razorpay") {
-      await handleSettleWithRazorpay(null);
+      await handleSettleWithRazorpay({ upiOption: selectedUpiApp });
       return;
     }
     if (selectedTab === "net_banking") {
       if (!selectedBank) return;
-      await handleSettleWithRazorpay(selectedBank);
+      await handleSettleWithRazorpay({ bankOption: selectedBank });
       return;
     }
 
     const amt = Number(amountInput);
     if (!Number.isFinite(amt) || amt <= 0) return;
 
+    setSettlementError(null);
+    setSettlementSuccessBanner(null);
     setSubmitting(true);
     try {
       const res = await authFetch("/api/cod-settle", {
@@ -204,18 +264,26 @@ export function CodWalletSettlementCard({
       });
       const data = await res.json();
       if (!res.ok) {
+        const msg = data.error || "Settlement failed";
+        setSettlementError(msg);
         showToast({
-          title: t.appName,
-          body: data.error || "Settlement failed",
+          title: "Me-Kisan OS • Payment Failed",
+          body: msg,
           type: "error",
         });
         return;
       }
 
+      const settledAmt = Number(data.settlement?.amount || amt);
+      setSettlementSuccessBanner({
+        amount: settledAmt,
+        method: selectedGateway,
+        refId: data.settlement?.reference_id || "BILLDESK",
+      });
       setSettleOpen(false);
       showToast({
-        title: t.appName,
-        body: `${t.codSettledSuccessToast} (₹${data.settlement?.amount || amt})`,
+        title: "Me-Kisan OS • Payment Successful ✓",
+        body: `${t.codSettledSuccessToast} (₹${settledAmt})`,
         type: "info",
       });
       await onSettled();
@@ -280,6 +348,33 @@ export function CodWalletSettlementCard({
               {t.codLimitExceededDesc}
             </p>
           </div>
+        </div>
+      )}
+
+      {/* Branded Me-Kisan OS Payment Success Banner */}
+      {settlementSuccessBanner && (
+        <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 dark:border-emerald-700 p-3 flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-[#8BC34A] shrink-0 mt-0.5" />
+            <div className="text-xs">
+              <p className="font-black text-emerald-900 dark:text-[#8BC34A]">
+                Me-Kisan OS • Payment Successful ✓ (पेमेंट यशस्वी)
+              </p>
+              <p className="font-bold text-emerald-800 dark:text-emerald-200 mt-0.5">
+                ₹{settlementSuccessBanner.amount} settled via {settlementSuccessBanner.method}
+              </p>
+              <p className="font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300">
+                Ref: {settlementSuccessBanner.refId}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSettlementSuccessBanner(null)}
+            className="text-emerald-700 dark:text-emerald-300"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -436,6 +531,72 @@ export function CodWalletSettlementCard({
                   <span>BillDesk</span>
                 </button>
               </div>
+
+              {/* UPI App Selector & Direct App Redirection (GPay, PhonePe, Paytm, BHIM) */}
+              {selectedTab === "razorpay" && (
+                <div className="rounded-xl bg-white dark:bg-[#102016] p-3 border border-emerald-200 dark:border-emerald-800 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-emerald-900 dark:text-[#FDD835] flex items-center gap-1.5">
+                      <Smartphone className="w-3.5 h-3.5" />
+                      Choose UPI App (GPay / PhonePe / Paytm)
+                    </span>
+                    <span className="text-[10px] font-black text-emerald-700 dark:text-[#8BC34A]">
+                      Me-Kisan OS
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                    {POPULAR_UPI_APPS.map((app) => {
+                      const active = selectedUpiApp?.id === app.id;
+                      return (
+                        <button
+                          key={app.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedUpiApp(app);
+                            setSettlementError(null);
+                          }}
+                          className={`rounded-xl border p-2 flex flex-col items-center gap-1 text-center transition ${
+                            active
+                              ? "border-2 border-emerald-700 bg-emerald-50 dark:border-[#FDD835] dark:bg-emerald-950/60"
+                              : "border-slate-200 dark:border-emerald-900 bg-slate-50 dark:bg-[#0a160f]"
+                          }`}
+                        >
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${app.badgeBg} ${app.badgeText}`}
+                          >
+                            {app.shortName}
+                          </span>
+                          <span className="text-[10px] font-bold leading-tight line-clamp-1">
+                            {app.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={upiIdInput}
+                    onChange={(e) => setUpiIdInput(e.target.value)}
+                    placeholder={`Optional UPI ID (e.g. ${selectedUpiApp?.vpaHint || "name@oksbi"})`}
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                  />
+                  {selectedUpiApp && (
+                    <a
+                      href={buildUpiAppDeepLink({
+                        app: selectedUpiApp,
+                        payeeVpa: "mekisan.pay@okaxis",
+                        payeeName: "Me-Kisan OS",
+                        amountInr: Number(amountInput || payable || 1),
+                        note: `Me-Kisan OS Partner Settlement (${partnerId})`,
+                      })}
+                      className="flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl border border-emerald-600 bg-emerald-50 dark:bg-[#0a160f] dark:border-emerald-700 text-emerald-800 dark:text-[#8BC34A] text-xs font-extrabold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open {selectedUpiApp.shortName} App Directly →</span>
+                    </a>
+                  )}
+                </div>
+              )}
 
               {/* Multi-step Net Banking Bank Selection + Confirmation Form Card */}
               {selectedTab === "net_banking" && (
@@ -618,6 +779,16 @@ export function CodWalletSettlementCard({
                 </div>
               )}
 
+              {settlementError && (
+                <div className="rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/40 dark:border-rose-800 p-2.5 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-black">Me-Kisan OS • Payment Failed</p>
+                    <p className="font-semibold">{settlementError}</p>
+                  </div>
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={
@@ -639,7 +810,7 @@ export function CodWalletSettlementCard({
                 )}
                 <span>
                   {selectedTab === "razorpay"
-                    ? `Pay ₹${amountInput || payable || 0} via Razorpay →`
+                    ? `Pay ₹${amountInput || payable || 0} via ${selectedUpiApp?.shortName || "Razorpay"} UPI →`
                     : selectedTab === "net_banking"
                     ? selectedBank
                       ? `Pay ₹${amountInput || payable || 0} via ${selectedBank.shortName} NetBanking`

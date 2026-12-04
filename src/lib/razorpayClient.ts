@@ -50,6 +50,7 @@ export async function openRazorpayCheckout(params: {
     contact?: string;
     method?: "netbanking" | "upi" | "card" | "wallet";
     bank?: string;
+    vpa?: string;
   };
   notes?: Record<string, string>;
 }): Promise<RazorpaySuccessResponse> {
@@ -64,7 +65,7 @@ export async function openRazorpayCheckout(params: {
       key: params.keyId,
       amount: params.amountPaise,
       currency: "INR",
-      name: params.name || "MeKisan Delivery Partner",
+      name: params.name || "Me-Kisan OS",
       description: params.description,
       order_id: params.orderId,
       prefill: params.prefill || {},
