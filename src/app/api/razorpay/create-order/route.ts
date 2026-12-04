@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: authError || "Unauthorized" }, { status: 401 });
   }
 
-  let body: { amount?: number | string; partnerId?: string };
+  let body: { amount?: number | string; partnerId?: string; bankCode?: string; paymentMethod?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -45,6 +45,8 @@ export async function POST(request: Request) {
         purpose: "cod_settlement",
         partner_id: partner?.id || String(body.partnerId || ""),
         user_id: user.id,
+        ...(body.bankCode ? { selected_bank_code: String(body.bankCode).toUpperCase() } : {}),
+        ...(body.paymentMethod ? { payment_method: String(body.paymentMethod) } : {}),
       },
     });
 

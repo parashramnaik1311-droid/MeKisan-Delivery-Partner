@@ -83,7 +83,11 @@ export async function POST(request: Request) {
       ? "razorpay"
       : "upi";
 
-  if (method === "razorpay") {
+  if (
+    method === "razorpay" ||
+    (method === "net_banking" &&
+      (body.razorpay_order_id || body.razorpay_payment_id || body.razorpay_signature))
+  ) {
     const rzpCfg = getRazorpayConfig();
     if (rzpCfg.configured) {
       const ok = verifyRazorpaySignature({
@@ -100,7 +104,7 @@ export async function POST(request: Request) {
     } else {
       return NextResponse.json(
         {
-          error: "Razorpay keys are not configured yet. Use UPI, Net Banking, or BillDesk.",
+          error: "Razorpay keys are not configured yet. Use UPI or BillDesk.",
           code: "RAZORPAY_NOT_CONFIGURED",
         },
         { status: 503 }

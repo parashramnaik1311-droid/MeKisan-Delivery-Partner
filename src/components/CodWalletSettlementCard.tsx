@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Banknote,
@@ -10,10 +10,18 @@ import {
   IndianRupee,
   Landmark,
   Loader2,
+  Lock,
+  Search,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { openRazorpayCheckout } from "@/lib/razorpayClient";
+import {
+  ALL_INDIAN_BANKS,
+  POPULAR_INDIAN_BANKS,
+  type IndianBankOption,
+} from "@/lib/indianBanks";
 import type { CodWalletState } from "@/lib/types";
 
 interface CodWalletSettlementCardProps {
@@ -21,15 +29,6 @@ interface CodWalletSettlementCardProps {
   partnerId?: string;
   onSettled: () => void | Promise<void>;
 }
-
-const NET_BANKING_BANKS = [
-  "State Bank of India (SBI)",
-  "HDFC Bank Net Banking",
-  "ICICI Bank Net Banking",
-  "Axis Bank Net Banking",
-  "Bank of Maharashtra",
-  "Kotak Mahindra Bank",
-] as const;
 
 const BILLDESK_OPTIONS = [
   "BillDesk Instant Gateway",
@@ -42,7 +41,7 @@ export function CodWalletSettlementCard({
   partnerId = "PARTNER",
   onSettled,
 }: CodWalletSettlementCardProps) {
-  const { t, authFetch, showToast } = useApp();
+  const { partner, t, authFetch, showToast } = useApp();
 
   const payable = codWallet?.payableToCompany ?? 0;
   const advanceCredit = codWallet?.advanceCredit ?? 0;
@@ -56,8 +55,25 @@ export function CodWalletSettlementCard({
   const [settleOpen, setSettleOpen] = useState(false);
   const [amountInput, setAmountInput] = useState("");
   const [selectedTab, setSelectedTab] = useState<"razorpay" | "net_banking" | "billdesk">("razorpay");
+  const [selectedBank, setSelectedBank] = useState<IndianBankOption | null>(null);
+  const [bankSearch, setBankSearch] = useState("");
+  const [receiptName, setReceiptName] = useState(partner?.full_name || "");
+  const [receiptPhone, setReceiptPhone] = useState(partner?.phone || "");
   const [selectedGateway, setSelectedGateway] = useState<string>(BILLDESK_OPTIONS[0]);
   const [submitting, setSubmitting] = useState(false);
+  const [nbError, setNbError] = useState<string | null>(null);
+
+  const filteredBanks = useMemo(() => {
+    const q = bankSearch.trim().toLowerCase();
+    if (!q) return ALL_INDIAN_BANKS;
+    return ALL_INDIAN_BANKS.filter(
+      (b) =>
+        b.name.toLowerCase().includes(q) ||
+        b.shortName.toLowerCase().includes(q) ||
+        b.code.toLowerCase().includes(q) ||
+        b.marathiName.toLowerCase().includes(q)
+    );
+  }, [bankSearch]);
 
   useEffect(() => {
     if (payable > 0 && !amountInput) {
@@ -65,25 +81,38 @@ export function CodWalletSettlementCard({
     }
   }, [payable, amountInput]);
 
-  const handleSettleWithRazorpay = async () => {
+  useEffect(() => {
+    if (partner?.full_name && !receiptName) setReceiptName(partner.full_name);
+    if (partner?.phone && !receiptPhone) setReceiptPhone(partner.phone);
+  }, [partner?.full_name, partner?.phone, receiptName, receiptPhone]);
+
+  const handleSettleWithRazorpay = async (bankOption?: IndianBankOption | null) => {
     const amt = Number(amountInput || payable);
     if (!Number.isFinite(amt) || amt < 1) return;
+    setNbError(null);
     setSubmitting(true);
     try {
+      const cleanPhone = receiptPhone.replace(/\D/g, "").slice(-10);
       const res = await authFetch("/api/razorpay/create-order", {
         method: "POST",
-        body: JSON.stringify({ amount: amt, partnerId }),
+        body: JSON.stringify({
+          amount: amt,
+          partnerId,
+          ...(bankOption ? { bankCode: bankOption.code, paymentMethod: "net_banking" } : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
-        showToast({ title: t.appName, body: json.error || "Razorpay init failed", type: "error" });
+        const msg = json.error || "Razorpay init failed";
+        if (bankOption) setNbError(msg);
+        showToast({ title: t.appName, body: msg, type: "error" });
         return;
       }
 
       if (!json.configured || !json.keyId) {
         showToast({
           title: t.appName,
-          body: "Razorpay Live Setup Ready! App live झाल्यावर Keys टाकल्यावर Razorpay सुरू होईल — सध्या खालील UPI / BillDesk वापरा.",
+          body: "Razorpay Live Setup Ready! Live keys सक्रिय झाल्यावर सुरू होईल.",
           type: "info",
         });
         return;
@@ -93,26 +122,42 @@ export function CodWalletSettlementCard({
         keyId: json.keyId,
         orderId: json.order.id,
         amountPaise: json.order.amount,
-        description: `MeKisan Partner COD Settlement (₹${amt})`,
-        notes: { partner_id: partnerId },
+        description: bankOption
+          ? `MeKisan Partner COD Settlement (${bankOption.shortName} • ₹${amt})`
+          : `MeKisan Partner COD Settlement (₹${amt})`,
+        prefill: {
+          name: receiptName.trim() || partner?.full_name || undefined,
+          contact: cleanPhone || partner?.phone || undefined,
+          email: partner?.email || undefined,
+          ...(bankOption ? { method: "netbanking" as const, bank: bankOption.code } : {}),
+        },
+        notes: {
+          partner_id: partnerId,
+          ...(bankOption ? { selected_bank_code: bankOption.code } : {}),
+        },
       });
 
       const settleRes = await authFetch("/api/cod-settle", {
         method: "POST",
         body: JSON.stringify({
           amount: amt,
-          paymentMethod: "razorpay",
-          paymentGateway: "Razorpay Online",
+          paymentMethod: bankOption ? "net_banking" : "razorpay",
+          paymentGateway: bankOption
+            ? `${bankOption.name} (${bankOption.code})`
+            : "Razorpay Online",
           ...rzpResp,
         }),
       });
       const settleJson = await settleRes.json();
       if (!settleRes.ok) {
-        showToast({ title: t.appName, body: settleJson.error || "Settlement failed", type: "error" });
+        const msg = settleJson.error || "Settlement verification failed";
+        if (bankOption) setNbError(msg);
+        showToast({ title: t.appName, body: msg, type: "error" });
         return;
       }
 
       setSettleOpen(false);
+      setSelectedBank(null);
       showToast({
         title: t.appName,
         body: `${t.codSettledSuccessToast} (₹${settleJson.settlement?.amount || amt})`,
@@ -120,9 +165,11 @@ export function CodWalletSettlementCard({
       });
       await onSettled();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "Razorpay checkout cancelled";
+      if (bankOption) setNbError(msg);
       showToast({
         title: t.appName,
-        body: err instanceof Error ? err.message : "Razorpay checkout cancelled",
+        body: msg,
         type: "error",
       });
     } finally {
@@ -133,7 +180,12 @@ export function CodWalletSettlementCard({
   const handleSettleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedTab === "razorpay") {
-      await handleSettleWithRazorpay();
+      await handleSettleWithRazorpay(null);
+      return;
+    }
+    if (selectedTab === "net_banking") {
+      if (!selectedBank) return;
+      await handleSettleWithRazorpay(selectedBank);
       return;
     }
 
@@ -146,7 +198,7 @@ export function CodWalletSettlementCard({
         method: "POST",
         body: JSON.stringify({
           amount: amt,
-          paymentMethod: selectedTab === "net_banking" ? "net_banking" : "billdesk",
+          paymentMethod: "billdesk",
           paymentGateway: selectedGateway,
         }),
       });
@@ -357,7 +409,7 @@ export function CodWalletSettlementCard({
                   type="button"
                   onClick={() => {
                     setSelectedTab("net_banking");
-                    setSelectedGateway(NET_BANKING_BANKS[0]);
+                    setNbError(null);
                   }}
                   className={`py-2 px-1.5 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 ${
                     selectedTab === "net_banking"
@@ -385,28 +437,159 @@ export function CodWalletSettlementCard({
                 </button>
               </div>
 
-              {/* Net Banking Bank Selection */}
+              {/* Multi-step Net Banking Bank Selection + Confirmation Form Card */}
               {selectedTab === "net_banking" && (
-                <div className="rounded-xl bg-white dark:bg-[#102016] p-3 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                <div className="rounded-xl bg-white dark:bg-[#102016] p-3 border border-emerald-200 dark:border-emerald-800 space-y-3">
                   <p className="text-xs font-extrabold text-emerald-800 dark:text-[#FDD835]">
-                    {t.codSettleNetBankingTitle}
+                    Popular Indian Banks
                   </p>
-                  <div className="space-y-1.5 max-h-44 overflow-y-auto">
-                    {NET_BANKING_BANKS.map((bank) => (
-                      <label
-                        key={bank}
-                        className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-emerald-900 px-3 py-2 text-xs font-bold cursor-pointer"
-                      >
-                        <input
-                          type="radio"
-                          name="codGateway"
-                          checked={selectedGateway === bank}
-                          onChange={() => setSelectedGateway(bank)}
-                        />
-                        <span>{bank}</span>
-                      </label>
-                    ))}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {POPULAR_INDIAN_BANKS.map((bank) => {
+                      const active = selectedBank?.code === bank.code;
+                      return (
+                        <button
+                          key={bank.code}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBank(bank);
+                            setNbError(null);
+                          }}
+                          className={`rounded-xl border p-2 flex flex-col items-center gap-1 text-center transition ${
+                            active
+                              ? "border-2 border-emerald-700 bg-emerald-50 dark:border-[#FDD835] dark:bg-emerald-950/60"
+                              : "border-slate-200 dark:border-emerald-900 bg-slate-50 dark:bg-[#0a160f]"
+                          }`}
+                        >
+                          <span
+                            className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-black ${bank.accentBg} ${bank.accentText}`}
+                          >
+                            {bank.shortName}
+                          </span>
+                          <span className="text-[10.5px] font-bold leading-tight line-clamp-1">
+                            {bank.shortName}
+                          </span>
+                          <span className="text-[9px] font-mono text-slate-400">
+                            {bank.code}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
+
+                  {/* Real-time Bank Search */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={bankSearch}
+                      onChange={(e) => setBankSearch(e.target.value)}
+                      placeholder="Search your bank / तुमची बँक शोधा"
+                      className="w-full pl-8 pr-7 py-2 rounded-xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
+                    />
+                    {bankSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setBankSearch("")}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-36 overflow-y-auto space-y-1">
+                    {filteredBanks.map((bank) => {
+                      const active = selectedBank?.code === bank.code;
+                      return (
+                        <button
+                          key={bank.code}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBank(bank);
+                            setNbError(null);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-xs ${
+                            active
+                              ? "border-emerald-700 bg-emerald-50 dark:border-[#FDD835] dark:bg-emerald-950/60"
+                              : "border-slate-200 dark:border-emerald-900/60"
+                          }`}
+                        >
+                          <span className="font-bold truncate">
+                            {bank.name} ({bank.code})
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                            {bank.shortName}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Confirmation Form Card when Bank Selected */}
+                  {selectedBank && (
+                    <div className="rounded-xl border-2 border-emerald-600 bg-emerald-50/70 dark:bg-[#0a160f] p-3 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-emerald-900 dark:text-[#FDD835]">
+                          {selectedBank.name} ({selectedBank.code})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBank(null)}
+                          className="text-[10.5px] font-extrabold px-2 py-0.5 rounded bg-white dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200"
+                        >
+                          Change Bank
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={receiptName}
+                          onChange={(e) => setReceiptName(e.target.value)}
+                          placeholder="Account Holder Name"
+                          className="px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-[#102016] text-[11px] font-semibold"
+                        />
+                        <input
+                          type="tel"
+                          maxLength={10}
+                          value={receiptPhone}
+                          onChange={(e) => setReceiptPhone(e.target.value.replace(/\D/g, ""))}
+                          placeholder="Mobile Number"
+                          className="px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-[#102016] text-[11px] font-semibold"
+                        />
+                      </div>
+                      <p className="flex items-start gap-1.5 text-[10.5px] font-semibold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 rounded-lg p-2">
+                        <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>
+                          {`You will be securely redirected to ${selectedBank.name}'s official login page to complete payment via Customer ID/Password & OTP.`}
+                        </span>
+                      </p>
+                    </div>
+                  )}
+
+                  {nbError && (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-[11px] font-bold text-rose-700 space-y-1.5">
+                      <p>{nbError}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTab("razorpay");
+                          setNbError(null);
+                        }}
+                        className="w-full py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-extrabold"
+                      >
+                        Retry with UPI or Another Bank
+                      </button>
+                    </div>
+                  )}
+
+                  {submitting && selectedBank && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-300 p-2.5 text-[11px] font-bold text-amber-900 flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>
+                        {`Connecting to ${selectedBank.name}... Do not press back or close the app.`}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -437,7 +620,12 @@ export function CodWalletSettlementCard({
 
               <button
                 type="submit"
-                disabled={submitting || !amountInput || Number(amountInput) <= 0}
+                disabled={
+                  submitting ||
+                  !amountInput ||
+                  Number(amountInput) <= 0 ||
+                  (selectedTab === "net_banking" && !selectedBank)
+                }
                 className={`w-full min-h-[48px] py-3 rounded-[12px] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md disabled:opacity-50 ${
                   selectedTab === "razorpay" ? "bg-[#072654]" : "mk-gradient"
                 }`}
@@ -452,6 +640,10 @@ export function CodWalletSettlementCard({
                 <span>
                   {selectedTab === "razorpay"
                     ? `Pay ₹${amountInput || payable || 0} via Razorpay →`
+                    : selectedTab === "net_banking"
+                    ? selectedBank
+                      ? `Pay ₹${amountInput || payable || 0} via ${selectedBank.shortName} NetBanking`
+                      : "Select a Bank to Pay"
                     : t.confirmCodSettlementBtn}
                 </span>
               </button>

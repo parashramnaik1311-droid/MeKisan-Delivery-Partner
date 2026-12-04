@@ -97,7 +97,7 @@ async function syncSecurityProfileBestEffort(
       },
       { onConflict: "user_id" }
     );
-  } catch {}
+  } catch { }
 }
 
 export async function GET(request: Request) {
@@ -459,7 +459,7 @@ export async function PATCH(request: Request) {
             matched_identifiers: [`device:${reqDeviceId}`],
             details: `Rider ${existingPartner.full_name} attempted Go Online from secondary/proxy device (${reqDeviceId}) instead of bound device (${existingPartner.primary_device_id}).`,
           });
-        } catch {}
+        } catch { }
         return NextResponse.json(
           {
             error:
