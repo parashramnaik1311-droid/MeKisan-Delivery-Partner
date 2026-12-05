@@ -15,6 +15,10 @@ import { TRANSLATIONS } from "@/lib/i18n";
 import type { DeliveryOrder, DeliveryPartner, Lang } from "@/lib/types";
 import { playOrderAlertSound, triggerBrowserNotification } from "@/lib/notifications";
 import { getPartnerDeviceId } from "@/lib/deviceFingerprint";
+import {
+  CURRENT_PARTNER_APP_VERSION,
+  type ClientAppEvaluation,
+} from "@/lib/appConfig";
 
 interface ToastMessage {
   id: string;
@@ -73,7 +77,10 @@ interface AppContextValue {
   unreadCount: number;
   enableNotifications: () => Promise<void>;
   toggleNotificationsEnabled: () => Promise<void>;
+  markAlertRead: (id: string) => void;
   markAlertsRead: () => void;
+  appConfigStatus: ClientAppEvaluation | null;
+  refreshAppConfig: () => Promise<void>;
   seenOrderIdsRef: React.MutableRefObject<Set<string>>;
   canInstallPwa: boolean;
   isStandalone: boolean;
@@ -111,6 +118,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [updatingGps, setUpdatingGps] = useState(false);
   const [gpsDateKey, setGpsDateKey] = useState<string | null>(null);
   const [liveSelfieModalOpen, setLiveSelfieModalOpen] = useState(false);
+  const [appConfigStatus, setAppConfigStatus] = useState<ClientAppEvaluation | null>(null);
 
   const seenOrderIdsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -369,6 +377,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAlertLogs((prev) => [item, ...prev].slice(0, 25));
   }, []);
 
+  const markAlertRead = useCallback(
+    (id: string) => {
+      setAlertLogs((prev) => {
+        const next = prev.map((a) => (a.id === id ? { ...a, read: true } : a));
+        try {
+          const prevRead: string[] = JSON.parse(
+            localStorage.getItem("mk_partner_read_notif_ids_v1") || "[]"
+          );
+          const merged = Array.from(new Set([id, ...prevRead])).slice(0, 250);
+          localStorage.setItem("mk_partner_read_notif_ids_v1", JSON.stringify(merged));
+        } catch {}
+        return next;
+      });
+      if (session?.user?.id && id.startsWith("adm:")) {
+        void authFetch("/api/notifications", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "mark_read",
+            notificationId: id.slice(4),
+          }),
+        }).catch(() => {});
+      }
+    },
+    [authFetch, session?.user?.id]
+  );
+
   const markAlertsRead = useCallback(() => {
     setAlertLogs((prev) => {
       const next = prev.map((a) => ({ ...a, read: true }));
@@ -376,12 +410,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const prevRead: string[] = JSON.parse(
           localStorage.getItem("mk_partner_read_notif_ids_v1") || "[]"
         );
-        const merged = Array.from(new Set([...next.map((n) => n.id), ...prevRead])).slice(0, 200);
+        const merged = Array.from(new Set([...next.map((n) => n.id), ...prevRead])).slice(0, 250);
         localStorage.setItem("mk_partner_read_notif_ids_v1", JSON.stringify(merged));
       } catch {}
       return next;
     });
-  }, []);
+    if (session?.user?.id) {
+      void authFetch("/api/notifications", {
+        method: "POST",
+        body: JSON.stringify({ action: "mark_all_read" }),
+      }).catch(() => {});
+    }
+  }, [authFetch, session?.user?.id]);
 
   const unreadCount = useMemo(
     () => alertLogs.filter((a) => !a.read).length,
@@ -649,6 +689,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             badge?: string;
             action_route?: string | null;
             cta_label?: string | null;
+            is_read?: boolean;
             created_at: string;
           }>;
         };
@@ -672,7 +713,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 title: r.title,
                 body: r.message,
                 createdAt: r.created_at,
-                read: readSet.has(id),
+                read: Boolean(r.is_read) || readSet.has(id),
                 badge: r.badge || "INFO",
                 actionRoute: r.action_route || "/",
                 ctaLabel: r.cta_label || undefined,
@@ -757,6 +798,58 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       supabase.removeChannel(channel);
     };
   }, [session?.user?.id, authFetch, showToast, notificationsEnabled]);
+
+  const refreshAppConfig = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams({
+        platform: "android",
+        version: CURRENT_PARTNER_APP_VERSION,
+      });
+      if (session?.user?.id) qs.set("userId", session.user.id);
+      if (partner?.phone) qs.set("phone", partner.phone);
+      if (session?.user?.email) qs.set("email", session.user.email);
+      const res = await fetch(`/api/app-config?${qs.toString()}`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as ClientAppEvaluation;
+        setAppConfigStatus(json);
+      }
+    } catch {}
+  }, [partner?.phone, session?.user?.email, session?.user?.id]);
+
+  useEffect(() => {
+    void refreshAppConfig();
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshAppConfig();
+      }
+    }, 10000);
+    const onVisOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        void refreshAppConfig();
+      }
+    };
+    window.addEventListener("focus", onVisOrFocus);
+    document.addEventListener("visibilitychange", onVisOrFocus);
+
+    const supabase = getSupabaseBrowserClient();
+    const channel = supabase
+      .channel("partner-app-config")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "app_system_settings" },
+        () => {
+          void refreshAppConfig();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      clearInterval(poll);
+      window.removeEventListener("focus", onVisOrFocus);
+      document.removeEventListener("visibilitychange", onVisOrFocus);
+      supabase.removeChannel(channel);
+    };
+  }, [refreshAppConfig]);
 
   const toggleOnline = useCallback(async () => {
     if (!partner || togglingDuty) return;
@@ -913,7 +1006,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unreadCount,
       enableNotifications,
       toggleNotificationsEnabled,
+      markAlertRead,
       markAlertsRead,
+      appConfigStatus,
+      refreshAppConfig,
       seenOrderIdsRef,
       canInstallPwa: Boolean(deferredPrompt),
       isStandalone,
@@ -950,7 +1046,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unreadCount,
       enableNotifications,
       toggleNotificationsEnabled,
+      markAlertRead,
       markAlertsRead,
+      appConfigStatus,
+      refreshAppConfig,
       deferredPrompt,
       isStandalone,
       installPwa,

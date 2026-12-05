@@ -8,18 +8,23 @@ import {
   BellOff,
   BellRing,
   Camera,
+  Check,
   CheckCheck,
   ClipboardList,
   Database,
+  Download,
+  FlaskConical,
   IndianRupee,
   Loader2,
   MapPin,
   Moon,
   Power,
   Radio,
+  RefreshCw,
   ShieldAlert,
   Sun,
   User,
+  Wrench,
   X,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
@@ -56,7 +61,10 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     unreadCount,
     enableNotifications,
     toggleNotificationsEnabled,
+    markAlertRead,
     markAlertsRead,
+    appConfigStatus,
+    refreshAppConfig,
     needsDailyGps,
     updatingGps,
     updateDailyGps,
@@ -64,6 +72,68 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
 
   const [bellOpen, setBellOpen] = useState(false);
   const [liveSelfieDraft, setLiveSelfieDraft] = useState<string | null>(null);
+  const [dismissedUpdateVer, setDismissedUpdateVer] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return sessionStorage.getItem("mk_partner_dismissed_update_ver");
+    } catch {
+      return null;
+    }
+  });
+  const [reloadingUpdate, setReloadingUpdate] = useState(false);
+
+  const handleApplyPartnerUpdate = async () => {
+    if (appConfigStatus?.storeUrl) {
+      window.open(appConfigStatus.storeUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    setReloadingUpdate(true);
+    try {
+      if ("caches" in window) {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k)));
+      }
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      }
+    } catch {}
+    window.location.reload();
+  };
+
+  if (appConfigStatus?.maintenanceMode) {
+    return (
+      <div className="min-h-screen flex items-center justify-center mk-gradient p-5 text-white">
+        <div className="w-full max-w-md rounded-[28px] border border-white/15 bg-white/10 p-6 text-center backdrop-blur-md shadow-2xl space-y-4">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#FDD835] text-emerald-950 shadow-lg">
+            <Wrench className="h-8 w-8" />
+          </div>
+          <span className="inline-block rounded-full bg-white/15 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-[#FDD835]">
+            PARTNER APP • MAINTENANCE MODE
+          </span>
+          <h2 className="text-xl font-black">System Maintenance in Progress</h2>
+          <p className="text-sm font-medium leading-relaxed text-emerald-50">
+            {appConfigStatus.maintenanceMessage ||
+              "MeKisan Delivery Partner app is undergoing scheduled maintenance. Please check back shortly."}
+          </p>
+          {appConfigStatus.maintenanceEndsAt && (
+            <p className="rounded-xl bg-black/25 px-3 py-2 text-xs font-bold text-[#FDD835]">
+              Expected Online:{" "}
+              {new Date(appConfigStatus.maintenanceEndsAt).toLocaleString("en-IN")}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void refreshAppConfig()}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FDD835] px-5 py-3 text-sm font-black text-emerald-950 shadow-md"
+          >
+            <RefreshCw className="h-4 w-4" />
+            <span>Check Status Again</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (authLoading) {
     return (
@@ -203,9 +273,6 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => {
                   setBellOpen((prev) => !prev);
-                  if (!bellOpen && unreadCount > 0) {
-                    markAlertsRead();
-                  }
                 }}
                 aria-label={t.notificationsTitle}
                 className="relative w-8 h-8 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25 transition-colors"
@@ -396,8 +463,14 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
               ) : (
                 <div className="max-h-56 overflow-y-auto space-y-1.5">
                   {alertLogs.slice(0, 12).map((item) => {
-                    const card = (
-                      <div className="rounded-xl bg-slate-50 dark:bg-[#0a160f] px-3 py-2 border border-slate-100 dark:border-emerald-900/50">
+                    const cardContent = (
+                      <div
+                        className={`rounded-xl px-3 py-2 border transition ${
+                          item.read
+                            ? "bg-slate-50/70 dark:bg-[#09120c] border-slate-100 dark:border-emerald-900/30 opacity-75"
+                            : "bg-emerald-50/70 dark:bg-[#0d1f14] border-emerald-200 dark:border-emerald-700"
+                        }`}
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 min-w-0">
                             {item.badge && (
@@ -417,12 +490,30 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
                               {item.title}
                             </p>
                           </div>
-                          <span className="text-[10px] text-slate-400 shrink-0">
-                            {new Date(item.createdAt).toLocaleTimeString("en-IN", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10px] text-slate-400">
+                              {new Date(item.createdAt).toLocaleTimeString("en-IN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                            {!item.read ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  markAlertRead(item.id);
+                                }}
+                                className="rounded-md border border-emerald-300 bg-white px-1.5 py-0.5 text-[9px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-[#FDD835]"
+                              >
+                                <Check className="inline w-2.5 h-2.5 mr-0.5" />
+                                Read
+                              </button>
+                            ) : (
+                              <span className="text-[9px] font-bold text-slate-400">Read ✓</span>
+                            )}
+                          </div>
                         </div>
                         <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
                           {item.body}
@@ -433,13 +524,16 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
                       <Link
                         key={item.id}
                         href={item.actionRoute}
-                        onClick={() => setBellOpen(false)}
+                        onClick={() => {
+                          markAlertRead(item.id);
+                          setBellOpen(false);
+                        }}
                         className="block hover:brightness-95"
                       >
-                        {card}
+                        {cardContent}
                       </Link>
                     ) : (
-                      <div key={item.id}>{card}</div>
+                      <div key={item.id}>{cardContent}</div>
                     );
                   })}
                 </div>
@@ -611,6 +705,109 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
 
         {/* Main Page Content */}
         <main className="flex-1 px-4 pt-4 space-y-4">{children}</main>
+
+        {/* Partner App Staged Testing Rollout / Mandatory Force Update Overlay */}
+        {appConfigStatus?.updateAvailable &&
+          (appConfigStatus.isForceUpdate ||
+            dismissedUpdateVer !== appConfigStatus.latestVersion) && (
+            <div className="fixed inset-0 z-[85] flex items-end justify-center bg-black/70 p-4 backdrop-blur-[2px] sm:items-center">
+              <div className="w-full max-w-md rounded-[28px] border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-[#102016] p-5 shadow-2xl space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div
+                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                        appConfigStatus.isForceUpdate
+                          ? "bg-rose-600 text-white"
+                          : "mk-gradient text-[#FDD835]"
+                      }`}
+                    >
+                      {appConfigStatus.rolloutMode === "testing" ? (
+                        <FlaskConical className="w-6 h-6" />
+                      ) : (
+                        <Download className="w-6 h-6" />
+                      )}
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                            appConfigStatus.isForceUpdate
+                              ? "bg-rose-600 text-white"
+                              : "bg-indigo-600 text-white"
+                          }`}
+                        >
+                          {appConfigStatus.isForceUpdate
+                            ? "Mandatory Update"
+                            : appConfigStatus.rolloutMode === "testing"
+                            ? "Beta / Test Rollout"
+                            : "Update Available"}
+                        </span>
+                        <span className="text-[11px] font-mono font-bold text-slate-500">
+                          v{appConfigStatus.currentVersion || "1.0.0"} → v{appConfigStatus.latestVersion}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-black text-slate-900 dark:text-white leading-snug">
+                        {appConfigStatus.updateTitle || "New Delivery Partner App Update"}
+                      </h3>
+                    </div>
+                  </div>
+                  {!appConfigStatus.isForceUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDismissedUpdateVer(appConfigStatus.latestVersion);
+                        try {
+                          sessionStorage.setItem(
+                            "mk_partner_dismissed_update_ver",
+                            appConfigStatus.latestVersion
+                          );
+                        } catch {}
+                      }}
+                      className="p-1.5 rounded-full bg-slate-100 dark:bg-[#0a160f] text-slate-500"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <p className="rounded-2xl bg-slate-50 dark:bg-[#0a160f] p-3.5 text-xs font-medium text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {appConfigStatus.updateNotes ||
+                    "Performance improvements, bug fixes, and latest features."}
+                </p>
+
+                <div className="flex gap-2.5">
+                  {!appConfigStatus.isForceUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDismissedUpdateVer(appConfigStatus.latestVersion);
+                        try {
+                          sessionStorage.setItem(
+                            "mk_partner_dismissed_update_ver",
+                            appConfigStatus.latestVersion
+                          );
+                        } catch {}
+                      }}
+                      className="flex-1 rounded-2xl border border-slate-200 dark:border-emerald-800 py-3 text-xs font-extrabold text-slate-600 dark:text-slate-300"
+                    >
+                      Later
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={reloadingUpdate}
+                    onClick={() => void handleApplyPartnerUpdate()}
+                    className={`flex-1 inline-flex items-center justify-center gap-2 rounded-2xl py-3 text-xs font-black text-white shadow-md ${
+                      appConfigStatus.isForceUpdate ? "bg-rose-600 hover:bg-rose-700" : "mk-gradient"
+                    }`}
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{reloadingUpdate ? "Updating..." : "Update Now"}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
         {/* Floating BottomNav */}
         <nav className="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-[420px] rounded-[24px] bg-white/95 dark:bg-[#102016]/95 backdrop-blur-md border border-emerald-200/80 dark:border-emerald-800/70 shadow-2xl px-2 py-1.5">
