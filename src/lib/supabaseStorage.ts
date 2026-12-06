@@ -126,7 +126,7 @@ export async function uploadOptimizedImage({
   onProgress,
 }: UploadOptimizedImageParams): Promise<UploadOptimizedImageResult> {
   onProgress?.({ stage: "validating", progress: 10, message: "Validating image..." });
-  onProgress?.({ stage: "compressing", progress: 35, message: "Compressing photo..." });
+  onProgress?.({ stage: "compressing", progress: 35, message: "Preparing photo..." });
 
   const compressed = await compressAndOptimizeImage(file, category);
   const cleanFolder = String(folderPath || "uploads")

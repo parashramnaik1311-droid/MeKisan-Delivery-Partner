@@ -42,7 +42,7 @@ export function KycDocUpload({
   const [progressText, setProgressText] = useState<string | null>(null);
   const [progressPct, setProgressPct] = useState(0);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
-  const [optSummary, setOptSummary] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
 
   const isDeliveryProof = kind === "pickup_proof" || kind === "drop_proof";
   const bucketName = isDeliveryProof ? "delivery-proofs" : "partner-kyc";
@@ -51,9 +51,9 @@ export function KycDocUpload({
 
   const runUpload = async (file: File) => {
     lastFileRef.current = file;
+    setCanRetry(true);
     setUploading(true);
     setUploadErr(null);
-    setOptSummary(null);
     setProgressPct(10);
     setProgressText("Validating image...");
 
@@ -71,8 +71,6 @@ export function KycDocUpload({
           setProgressPct(ev.progress);
         },
       });
-      const fmt = result.contentType === "image/webp" ? "WebP" : "JPEG";
-      setOptSummary(`${fmt} • ${Math.max(1, Math.round(result.sizeBytes / 1024))} KB`);
       onChange(result.publicUrl);
     } catch (err) {
       const msg =
@@ -115,7 +113,7 @@ export function KycDocUpload({
         {value && !uploading && (
           <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            {optSummary || "OK"}
+            OK
           </span>
         )}
       </div>
@@ -166,7 +164,7 @@ export function KycDocUpload({
             <Upload className="w-5 h-5 text-emerald-600" />
           )}
           <span className="text-[11px] font-bold">
-            {uploading ? progressText || "Optimizing & Uploading..." : "Upload Photo"}
+            {uploading ? progressText || "Uploading..." : "Upload Photo"}
           </span>
         </button>
       )}
@@ -186,7 +184,7 @@ export function KycDocUpload({
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
             <span>{uploadErr}</span>
           </span>
-          {lastFileRef.current && (
+          {canRetry && (
             <button
               type="button"
               onClick={() => lastFileRef.current && void runUpload(lastFileRef.current)}

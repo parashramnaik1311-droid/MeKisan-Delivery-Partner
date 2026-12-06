@@ -258,7 +258,6 @@ export async function compressAndOptimizeImage(
 export async function compressImageToDataUrl(
   file: File,
   maxDimension = 1024,
-  _quality = 0.8,
   category?: ImageOptimizationCategory
 ): Promise<string> {
   const inferred: ImageOptimizationCategory =
