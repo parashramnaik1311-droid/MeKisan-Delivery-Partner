@@ -9,6 +9,7 @@ import {
   calculatePartnerPayout,
   computeCodWalletState,
 } from "@/lib/payoutAndCod";
+import { reconcileAndComputePartnerReferralBonuses } from "@/lib/referral";
 import type {
   AgroShop,
   DeliveryOrder,
@@ -578,10 +579,11 @@ export async function GET(request: Request) {
     (sum, r) => sum + Number(r.partner_earning ?? 0),
     0
   );
+  const partnerRefSummary = await reconcileAndComputePartnerReferralBonuses(supabase, p);
 
   const todayStats = {
     deliveries: enrichedTodayRows.length,
-    earnings: todayOrderPay + todaySlabStats.todayBonusEarned,
+    earnings: todayOrderPay + todaySlabStats.todayBonusEarned + partnerRefSummary.todayBonus,
   };
 
   // 4. Optional history list
@@ -1455,8 +1457,14 @@ export async function PATCH(request: Request) {
       } catch {}
     }
 
+    const partnerReferral = await reconcileAndComputePartnerReferralBonuses(supabase, p);
     const updatedWallet = await computeCodWalletState(supabase, p);
-    return jsonNoStore({ order: completedOrder, codWallet: updatedWallet });
+    return jsonNoStore({
+      order: completedOrder,
+      codWallet: updatedWallet,
+      referralBonusEarned: partnerReferral.totalBonus,
+      referralClaim: partnerReferral.claim,
+    });
   }
 
   if (action === "update_status") {
@@ -1547,6 +1555,7 @@ export async function PATCH(request: Request) {
           .update({ completed_deliveries: (p.completed_deliveries ?? 0) + 1 })
           .eq("id", p.id);
       } catch {}
+      await reconcileAndComputePartnerReferralBonuses(supabase, p);
     }
 
     await logTrackingEvent(supabase, {

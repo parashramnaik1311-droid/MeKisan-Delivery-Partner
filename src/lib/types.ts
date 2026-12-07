@@ -298,4 +298,20 @@ export interface EarningsSummary {
   codWallet?: CodWalletState;
   rateCard?: RateCardSummary;
   incentiveProgress?: IncentiveSlabProgress;
+  referralBonusEarned?: number;
+  referralBonuses?: Array<{
+    id: string;
+    code: string;
+    amount: number;
+    order_id: string | null;
+    rewarded_at: string | null;
+    kind: "referee" | "referrer";
+  }>;
+  referralClaim?: {
+    id: string;
+    referral_code: string;
+    status: string;
+    reward_amount: number;
+    note: string | null;
+  } | null;
 }

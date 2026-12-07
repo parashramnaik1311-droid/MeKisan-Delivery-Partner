@@ -108,6 +108,39 @@ export default function ProfilePage() {
   const [bankName, setBankName] = useState(partner?.bank_name || "");
   const [saving, setSaving] = useState(false);
 
+  const [referralData, setReferralData] = useState<{
+    settings?: {
+      referral_enabled: boolean;
+      partner_referral_enabled: boolean;
+      partner_referral_bonus_amount: number;
+    };
+    partner?: {
+      ownCode: string;
+      referredCount: number;
+      totalBonusEarned: number;
+      claim: {
+        id: string;
+        referral_code: string;
+        status: string;
+        reward_amount: number;
+        configured_value: number;
+        note: string | null;
+      } | null;
+    } | null;
+  } | null>(null);
+  const [refCodeInput, setRefCodeInput] = useState("");
+  const [applyingRef, setApplyingRef] = useState(false);
+  const [refStatusMsg, setRefStatusMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const loadReferralState = useCallback(async () => {
+    try {
+      const res = await authFetch("/api/referrals", { cache: "no-store" });
+      if (res.ok) {
+        setReferralData(await res.json());
+      }
+    } catch {}
+  }, [authFetch]);
+
   const loadEarningsStats = useCallback(async () => {
     if (!partner) return;
     setEarningsLoading(true);
@@ -197,7 +230,8 @@ export default function ProfilePage() {
     setBankIfsc(partner.bank_ifsc || "");
     setBankName(partner.bank_name || "");
     void loadEarningsStats();
-  }, [partner, loadEarningsStats]);
+    void loadReferralState();
+  }, [partner, loadEarningsStats, loadReferralState]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,9 +295,54 @@ export default function ProfilePage() {
     }
   };
 
-  const referralCode = partner?.id
-    ? `MK-${partner.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase()}`
-    : "MK-PARTNER";
+  const referralCode =
+    referralData?.partner?.ownCode ||
+    (partner?.id
+      ? `MK-${partner.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase()}`
+      : "MK-PARTNER");
+
+  const handleApplyReferralCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = refCodeInput.trim().toUpperCase();
+    if (!clean || clean.length < 4) {
+      setRefStatusMsg({
+        type: "err",
+        text: lang === "mr" ? "कृपया वैध रेफरल कोड टाका." : "Please enter a valid referral code.",
+      });
+      return;
+    }
+    setApplyingRef(true);
+    setRefStatusMsg(null);
+    try {
+      const res = await authFetch("/api/referrals", {
+        method: "POST",
+        body: JSON.stringify({ referral_code: clean }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setRefStatusMsg({
+          type: "err",
+          text: data?.error || "Failed to apply referral code.",
+        });
+        return;
+      }
+      setRefCodeInput("");
+      const bonusAmt = data?.settings?.partner_referral_bonus_amount ?? 25;
+      setRefStatusMsg({
+        type: "ok",
+        text:
+          lang === "mr"
+            ? `कोड ${clean} लागू झाला ✓ — पुढील पूर्ण डिलिव्हरीवर ₹${bonusAmt} एक्स्ट्रा बोनस मिळेल!`
+            : `Code ${clean} applied ✓ — Earn ₹${bonusAmt} extra bonus on your next completed delivery!`,
+      });
+      await loadReferralState();
+      await loadEarningsStats();
+    } catch {
+      setRefStatusMsg({ type: "err", text: "Network error applying referral code." });
+    } finally {
+      setApplyingRef(false);
+    }
+  };
 
   const copyReferralCode = async () => {
     try {
@@ -1057,19 +1136,48 @@ export default function ProfilePage() {
       {/* SUB-VIEW 4: REFER & EARN */}
       {activePanel === "refer" && (
         <section className="rounded-[24px] bg-white dark:bg-[#102016] p-5 border border-emerald-200 dark:border-emerald-800 shadow-sm space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#FDD835] text-emerald-950 flex items-center justify-center shrink-0">
-              <Gift className="w-5 h-5" />
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#FDD835] text-emerald-950 flex items-center justify-center shrink-0">
+                <Gift className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  {t.referAndEarnTitle}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {t.referAndEarnSubtitle}
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                {t.referAndEarnTitle}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t.referAndEarnSubtitle}
-              </p>
-            </div>
+            {typeof referralData?.partner?.referredCount === "number" && (
+              <span className="px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-[#FDD835] text-[11px] font-black shrink-0">
+                {referralData.partner.referredCount} Referred
+              </span>
+            )}
           </div>
+
+          {(() => {
+            const masterOn = referralData?.settings?.referral_enabled ?? true;
+            const partnerOn = referralData?.settings?.partner_referral_enabled ?? true;
+            const bonusAmt = referralData?.settings?.partner_referral_bonus_amount ?? 25;
+            if (!masterOn || !partnerOn) {
+              return (
+                <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs font-bold text-amber-900 dark:text-amber-200">
+                  {lang === "mr"
+                    ? "सध्या पार्टनर रेफरल बोनस Admin कडून बंद (Paused) आहे."
+                    : "Partner referral bonus is currently paused by Admin."}
+                </div>
+              );
+            }
+            return (
+              <div className="rounded-2xl bg-emerald-50 dark:bg-[#0a160f] border border-emerald-200 dark:border-emerald-800 px-3.5 py-2.5 text-xs font-extrabold text-emerald-900 dark:text-[#FDD835]">
+                {lang === "mr"
+                  ? `🎁 पार्टनर ऑफर: रेफरल कोड जोडा आणि पुढील पूर्ण डिलिव्हरीवर ₹${bonusAmt} एक्स्ट्रा बोनस मिळवा!`
+                  : `🎁 Partner Offer: Add a referral code & earn ₹${bonusAmt} Extra Bonus on your next completed delivery!`}
+              </div>
+            );
+          })()}
 
           <div className="rounded-2xl bg-emerald-50 dark:bg-[#0a160f] border-2 border-dashed border-emerald-300 dark:border-emerald-700 p-4 text-center space-y-2">
             <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -1097,6 +1205,82 @@ export default function ProfilePage() {
               <Share2 className="w-4 h-4" />
               <span>{t.shareReferralBtn}</span>
             </button>
+          </div>
+
+          {/* Add / Apply Referral Code */}
+          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2.5">
+            <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+              {lang === "mr"
+                ? "रेफरल कोड जोडा (Add Referral Code)"
+                : lang === "hi"
+                ? "रेफरल कोड जोड़ें (Add Referral Code)"
+                : "Have a Referral Code? (Add & Claim Bonus)"}
+            </p>
+
+            {referralData?.partner?.claim ? (
+              <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 p-3.5 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-black text-emerald-900 dark:text-[#FDD835]">
+                    {referralData.partner.claim.referral_code}
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                      referralData.partner.claim.status === "rewarded"
+                        ? "bg-emerald-600 text-white"
+                        : referralData.partner.claim.status === "cancelled"
+                        ? "bg-rose-600 text-white"
+                        : "bg-[#FDD835] text-emerald-950"
+                    }`}
+                  >
+                    {referralData.partner.claim.status === "rewarded"
+                      ? `Credited ₹${referralData.partner.claim.reward_amount}`
+                      : referralData.partner.claim.status === "cancelled"
+                      ? "Cancelled"
+                      : `Ready (+₹${referralData?.settings?.partner_referral_bonus_amount ?? 25} on Next Delivery)`}
+                  </span>
+                </div>
+                {referralData.partner.claim.note && (
+                  <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
+                    {referralData.partner.claim.note}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleApplyReferralCode} className="flex gap-2">
+                <input
+                  type="text"
+                  value={refCodeInput}
+                  onChange={(e) =>
+                    setRefCodeInput(e.target.value.toUpperCase().replace(/\s+/g, ""))
+                  }
+                  placeholder="MK-XXXXXX / MKBUY-..."
+                  className="min-w-0 flex-1 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono font-extrabold uppercase"
+                />
+                <button
+                  type="submit"
+                  disabled={
+                    applyingRef ||
+                    !(referralData?.settings?.referral_enabled ?? true) ||
+                    !(referralData?.settings?.partner_referral_enabled ?? true)
+                  }
+                  className="min-h-[44px] px-4 rounded-xl mk-gradient text-white text-xs font-extrabold shrink-0 disabled:opacity-50"
+                >
+                  {applyingRef ? "..." : lang === "mr" ? "लागू करा" : "Apply"}
+                </button>
+              </form>
+            )}
+
+            {refStatusMsg && (
+              <p
+                className={`rounded-xl px-3 py-2 text-xs font-bold ${
+                  refStatusMsg.type === "ok"
+                    ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                    : "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                }`}
+              >
+                {refStatusMsg.text}
+              </p>
+            )}
           </div>
         </section>
       )}

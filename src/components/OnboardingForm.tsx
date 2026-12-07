@@ -6,6 +6,7 @@ import {
   Bike,
   Car,
   Compass,
+  Gift,
   Landmark,
   Loader2,
   MapPin,
@@ -68,6 +69,7 @@ export function OnboardingForm() {
   const [bankAccountNumber, setBankAccountNumber] = useState("");
   const [bankIfsc, setBankIfsc] = useState("");
   const [bankName, setBankName] = useState("");
+  const [referralCode, setReferralCode] = useState("");
 
   // Terms & Legal Proof Consent acceptance
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -177,6 +179,9 @@ export function OnboardingForm() {
           bank_account_number: bankAccountNumber.replace(/\s+/g, ""),
           bank_ifsc: bankIfsc.trim().toUpperCase(),
           bank_name: bankName.trim(),
+          ...(referralCode.trim()
+            ? { referral_code: referralCode.trim().toUpperCase() }
+            : {}),
           accepted_terms: true,
           kyc_consent_accepted: true,
         }),
@@ -514,6 +519,23 @@ export function OnboardingForm() {
                 className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-semibold"
               />
             </div>
+          </div>
+
+          {/* Optional Referral Code */}
+          <div className="pt-3 border-t border-slate-100 dark:border-emerald-900/50 space-y-2">
+            <label className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
+              <Gift className="w-4 h-4" />
+              <span>Referral Code (Optional • ₹25 Extra Bonus)</span>
+            </label>
+            <input
+              type="text"
+              placeholder="MK-XXXXXX / MKBUY-... (Optional)"
+              value={referralCode}
+              onChange={(e) =>
+                setReferralCode(e.target.value.toUpperCase().replace(/\s+/g, ""))
+              }
+              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-emerald-800 bg-slate-50 dark:bg-[#0a160f] text-xs font-mono font-bold uppercase"
+            />
           </div>
 
           {/* Terms, Privacy, Document Safety & Legal Proof Warning */}

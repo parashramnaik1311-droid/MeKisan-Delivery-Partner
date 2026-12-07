@@ -8,6 +8,7 @@ import {
   getIstWeekBoundaries,
   RATE_CARD,
 } from "@/lib/payoutAndCod";
+import { reconcileAndComputePartnerReferralBonuses } from "@/lib/referral";
 import type {
   DeliveryPartner,
   EarningsBreakdownItem,
@@ -157,9 +158,10 @@ export async function GET(request: Request) {
   });
 
   const incentiveProgress = calculateIncentiveSlabs(realOrders);
-  const todayEarnings = todayOrderPay + incentiveProgress.todayBonusEarned;
-  const weeklyEarnings = weeklyOrderPay + incentiveProgress.weeklyIncentiveBonuses;
-  const totalEarnings = totalOrderPay + incentiveProgress.totalIncentiveBonuses;
+  const referralSummary = await reconcileAndComputePartnerReferralBonuses(supabase, partner);
+  const todayEarnings = todayOrderPay + incentiveProgress.todayBonusEarned + referralSummary.todayBonus;
+  const weeklyEarnings = weeklyOrderPay + incentiveProgress.weeklyIncentiveBonuses + referralSummary.weeklyBonus;
+  const totalEarnings = totalOrderPay + incentiveProgress.totalIncentiveBonuses + referralSummary.totalBonus;
 
   let withdrawals: WithdrawalRecord[] = [];
   const [{ data: wdRows, error: wdErr }, codWallet] = await Promise.all([
@@ -231,6 +233,9 @@ export async function GET(request: Request) {
     codWallet,
     rateCard: RATE_CARD,
     incentiveProgress,
+    referralBonusEarned: referralSummary.totalBonus,
+    referralBonuses: referralSummary.bonuses,
+    referralClaim: referralSummary.claim,
   };
 
   return NextResponse.json(summary);

@@ -192,6 +192,20 @@ export default function EarningsPage() {
               </div>
             )}
 
+            {(summary?.referralBonusEarned ?? 0) > 0 && (
+              <div className="rounded-xl bg-black/20 px-3 py-2 text-xs flex items-center justify-between gap-2 text-[#FDD835]">
+                <span className="font-bold">🎁 Referral Extra Bonus Credited</span>
+                <strong>+₹{summary?.referralBonusEarned}</strong>
+              </div>
+            )}
+
+            {summary?.referralClaim?.status === "pending" && (
+              <div className="rounded-xl bg-black/20 px-3 py-2 text-xs flex items-center justify-between gap-2 text-emerald-100">
+                <span>🎁 Referral ({summary.referralClaim.referral_code})</span>
+                <strong className="text-[#FDD835]">Pending next delivery</strong>
+              </div>
+            )}
+
             {(summary?.heldEarnings ?? 0) > 0 && (
               <div className="rounded-xl bg-rose-500/25 border border-rose-300/40 px-3 py-2 text-xs flex items-center justify-between gap-2 text-white">
                 <span>Held (GPS Anti-Fraud Review):</span>

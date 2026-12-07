@@ -8,6 +8,7 @@ import {
   computeCodWalletState,
   insertCodSettlement,
 } from "@/lib/payoutAndCod";
+import { reconcileAndComputePartnerReferralBonuses } from "@/lib/referral";
 import type { DeliveryPartner, WithdrawalRecord } from "@/lib/types";
 
 function isRealOrder(row: { order_code?: string | null; status?: string | null }): boolean {
@@ -73,7 +74,8 @@ async function computeWalletMetrics(
   }, 0);
 
   const slabs = calculateIncentiveSlabs(realOrders);
-  const totalEarnings = totalOrderPay + slabs.totalIncentiveBonuses;
+  const referralSummary = await reconcileAndComputePartnerReferralBonuses(supabase, partner);
+  const totalEarnings = totalOrderPay + slabs.totalIncentiveBonuses + referralSummary.totalBonus;
 
   const [{ data: wdRows, error: wdErr }, codWallet] = await Promise.all([
     supabase

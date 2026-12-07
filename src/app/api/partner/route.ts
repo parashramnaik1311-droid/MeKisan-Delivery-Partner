@@ -4,6 +4,7 @@ import { encryptBankValue, sanitizePartnerForClient } from "@/lib/crypto";
 import { hashBankAccountNumber } from "@/lib/antiFraud";
 import { checkPartnerSuspension } from "@/lib/suspensionCheck";
 import { verifyPartnerKycDocuments, sendPartnerAppNotification } from "@/lib/kycAutoVerify";
+import { claimPartnerReferralCode, ensurePartnerReferralCode } from "@/lib/referral";
 import type { DeliveryPartner, VehicleType } from "@/lib/types";
 
 const VALID_VEHICLES: VehicleType[] = ["bike", "scooter", "pickup", "tempo"];
@@ -381,6 +382,10 @@ export async function POST(request: Request) {
   }
 
   if (partner) {
+    await ensurePartnerReferralCode(supabase, {
+      userId: user.id,
+      partnerId: partner.id,
+    });
     await sendPartnerAppNotification(supabase, {
       target_user_id: user.id,
       title: "KYC Documents Auto-Verified ✓",
@@ -391,10 +396,31 @@ export async function POST(request: Request) {
     });
   }
 
+  let referralClaim = null;
+  let referralWarning: string | null = null;
+  const optionalReferralCode = typeof body.referral_code === "string" ? body.referral_code.trim() : "";
+  if (optionalReferralCode && partner) {
+    const refRes = await claimPartnerReferralCode(supabase, {
+      user,
+      rawCode: optionalReferralCode,
+      partnerId: partner.id,
+      deviceId: deviceFingerprintId,
+      phone,
+      email: user.email ?? null,
+    });
+    if (refRes.ok) {
+      referralClaim = refRes.claim ?? null;
+    } else {
+      referralWarning = refRes.error ?? "Referral code could not be applied.";
+    }
+  }
+
   return NextResponse.json({
     partner: sanitizePartnerForClient(partner),
     autoVerify: autoKyc,
     schemaWarning,
+    referralClaim,
+    referralWarning,
   }, { status: 201 });
 }
 
